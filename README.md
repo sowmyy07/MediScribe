@@ -18,6 +18,11 @@ npm run try -- "A to Z NS morning 1 night 1 for 10 days, tests CBC, review after
 npm run dev                 # http://localhost:3000
 ```
 
+## Deploy
+
+Free demo hosting on Render + Supabase: see [docs/deploy.md](docs/deploy.md). GitHub Pages cannot host this
+app: it needs a server (database, secret Deepgram key, live updates).
+
 ## Layout
 
 | Path | What |
@@ -37,6 +42,7 @@ npm run dev                 # http://localhost:3000
 | `src/lib/stt/deepgram.ts` | The only file that knows the speech-to-text provider |
 | `src/app/settings/page.tsx`, `src/components/settings/*` | Hospital settings: name, logo, colour, doctor, letterpad or plain paper, footer, time zone |
 | `src/lib/current-clinic.ts` | The one place that decides which hospital a request belongs to (`CLINIC_ID`) |
+| `render.yaml`, `docs/deploy.md` | Free demo hosting (Render app + Supabase database) |
 | `scripts/create-clinic.ts` | Sets up a new hospital and its first doctor |
 | `src/components/shell/*`, `src/components/ui/*` | App frame (sidebar with the hospital's brand) and shared UI pieces |
 | `src/app/vitals/*`, `src/components/vitals/*`, `src/lib/vitals/*` | Nurse's vitals entry, the doctor's waiting list, normal-range flags |
