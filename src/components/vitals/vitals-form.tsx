@@ -22,7 +22,19 @@ function FlagNote({ flag }: { flag: Flag }) {
   );
 }
 
-export function VitalsForm({ patientId, ageYears, initial, back }: { patientId: string; ageYears: number | null; initial: (VitalValues & { recordedBy: string | null; notes: string | null }) | null; back?: "patient" }) {
+export function VitalsForm({
+  patientId,
+  ageYears,
+  initial,
+  inQueue,
+  back,
+}: {
+  patientId: string;
+  ageYears: number | null;
+  initial: (VitalValues & { recordedBy: string | null; notes: string | null }) | null;
+  inQueue: boolean;
+  back?: "patient";
+}) {
   const [state, action, pending] = useActionState<VitalsState, FormData>(saveVitals, undefined);
   const [v, setV] = useState<Values>(() => Object.fromEntries(KEYS.map((k) => [k, initial?.[k] == null ? "" : String(initial[k])])) as Values);
   const byRef = useRef<HTMLInputElement>(null);
@@ -161,7 +173,7 @@ export function VitalsForm({ patientId, ageYears, initial, back }: { patientId: 
             Cancel
           </Link>
           <button disabled={pending} className={`${btnPrimary} px-6 py-2.5 text-base`}>
-            {pending ? <Spinner className="size-5" /> : <Icon name="check" className="size-5" />} {pending ? "Saving…" : back ? "Save vitals" : "Save & send to doctor"}
+            {pending ? <Spinner className="size-5" /> : <Icon name="check" className="size-5" />} {pending ? "Saving…" : inQueue || back ? "Save vitals" : "Save vitals & add to queue"}
           </button>
         </div>
       </div>

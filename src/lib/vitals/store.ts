@@ -1,9 +1,8 @@
-// Vitals reads. A vitals row with no prescription yet means the patient is waiting for the doctor.
+// Vitals reads. Vitals belong to a visit (see src/lib/visits.ts) and are optional.
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
-import { patients, vitals } from "@/db/schema";
-import { todayIn } from "@/lib/numbering";
+import { vitals } from "@/db/schema";
 import type { VitalKey, VitalValues } from "./ranges";
 
 export type VitalsRow = typeof vitals.$inferSelect;
@@ -12,8 +11,7 @@ export interface VitalsEntry extends VitalValues {
   patientId: string;
   recordedBy: string | null;
   notes: string | null;
-  tokenNo: number;
-  visitDate: string;
+  visitId: string;
   createdAt: Date;
 }
 
@@ -26,8 +24,7 @@ export function toEntry(r: VitalsRow): VitalsEntry {
     patientId: r.patientId,
     recordedBy: r.recordedBy,
     notes: r.notes,
-    tokenNo: r.tokenNo,
-    visitDate: r.visitDate,
+    visitId: r.visitId,
     createdAt: r.createdAt,
   };
   for (const k of DECIMAL) e[k] = r[k] === null ? null : Number(r[k]);
@@ -35,38 +32,10 @@ export function toEntry(r: VitalsRow): VitalsEntry {
   return e;
 }
 
-// "Today" in the hospital's own time zone.
-const today = (tz: string) => eq(vitals.visitDate, todayIn(tz));
-
-/** Today's vitals for this patient that no prescription has used yet: what the doctor sees on the patient screen. */
-export async function openVitals(clinicId: string, patientId: string, tz: string): Promise<VitalsEntry | null> {
-  const [row] = await db
-    .select()
-    .from(vitals)
-    .where(and(eq(vitals.clinicId, clinicId), eq(vitals.patientId, patientId), isNull(vitals.prescriptionId), today(tz)))
-    .orderBy(desc(vitals.createdAt))
-    .limit(1);
+/** The vitals taken for a visit, if any. */
+export async function vitalsForVisit(visitId: string): Promise<VitalsEntry | null> {
+  const [row] = await db.select().from(vitals).where(eq(vitals.visitId, visitId)).limit(1);
   return row ? toEntry(row) : null;
-}
-
-export interface WaitingPatient {
-  vitals: VitalsEntry;
-  patient: { id: string; patientNo: number; name: string; ageYears: number | null; sex: string | null; phone: string | null };
-}
-
-/** Patients whose vitals were taken today and who have not been seen yet, first come first. */
-export async function waitingList(clinicId: string, tz: string): Promise<WaitingPatient[]> {
-  const rows = await db
-    .select({
-      v: vitals,
-      p: { id: patients.id, patientNo: patients.patientNo, name: patients.name, ageYears: patients.ageYears, sex: patients.sex, phone: patients.phone },
-    })
-    .from(vitals)
-    .innerJoin(patients, eq(patients.id, vitals.patientId))
-    .where(and(eq(vitals.clinicId, clinicId), isNull(vitals.prescriptionId), today(tz)))
-    .orderBy(asc(vitals.tokenNo));
-  const seen = new Set<string>();
-  return rows.filter((r) => !seen.has(r.p.id) && seen.add(r.p.id)).map((r) => ({ vitals: toEntry(r.v), patient: r.p }));
 }
 
 /** The vitals a prescription was written with (for the print and previous visits). */

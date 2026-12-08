@@ -166,8 +166,35 @@ export const prescriptionItems = pgTable("prescription_items", {
   sortOrder: integer("sort_order").notNull().default(0),
 });
 
-// Vitals taken before the patient sees the doctor (usually by the nurse at the front desk).
-// Not yet linked to a prescription = the patient is waiting for the doctor; confirming links them.
+// A patient's visit on one day: their token and where they are in the queue.
+// waiting -> with_doctor -> done, or no_show. Vitals are optional and belong to a visit.
+export const visitStatusEnum = pgEnum("visit_status", ["waiting", "with_doctor", "done", "no_show"]);
+
+export const visits = pgTable(
+  "visits",
+  {
+    id: id(),
+    clinicId: uuid("clinic_id").notNull().references(() => clinics.id),
+    patientId: uuid("patient_id")
+      .notNull()
+      .references(() => patients.id),
+    visitDate: date("visit_date").notNull(), // in the hospital's time zone
+    tokenNo: integer("token_no").notNull(), // 1, 2, 3 ... each day
+    status: visitStatusEnum("status").notNull().default("waiting"),
+    prescriptionId: uuid("prescription_id").references(() => prescriptions.id, { onDelete: "set null" }),
+    arrivedAt: timestamp("arrived_at", { withTimezone: true }).notNull().defaultNow(),
+    calledAt: timestamp("called_at", { withTimezone: true }), // doctor called them in
+    completedAt: timestamp("completed_at", { withTimezone: true }), // prescription confirmed / marked no-show
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("visits_clinic_day_token_uq").on(t.clinicId, t.visitDate, t.tokenNo),
+    index("visits_clinic_day_status_idx").on(t.clinicId, t.visitDate, t.status),
+    index("visits_patient_idx").on(t.clinicId, t.patientId, t.visitDate),
+  ],
+);
+
+// Vitals taken before the patient sees the doctor (usually by the nurse). Optional; part of a visit.
 export const vitals = pgTable(
   "vitals",
   {
@@ -176,10 +203,10 @@ export const vitals = pgTable(
     patientId: uuid("patient_id")
       .notNull()
       .references(() => patients.id),
+    visitId: uuid("visit_id")
+      .notNull()
+      .references(() => visits.id, { onDelete: "cascade" }),
     prescriptionId: uuid("prescription_id").references(() => prescriptions.id, { onDelete: "set null" }),
-    // The day's queue: visit date in the hospital's time zone, and the token number given that day (1, 2, 3 ...).
-    visitDate: date("visit_date").notNull(),
-    tokenNo: integer("token_no").notNull(),
     recordedBy: text("recorded_by"), // nurse's name, until staff logins exist
     heightCm: numeric("height_cm", { precision: 5, scale: 1 }),
     weightKg: numeric("weight_kg", { precision: 5, scale: 1 }),
@@ -196,7 +223,7 @@ export const vitals = pgTable(
   (t) => [
     index("vitals_clinic_patient_idx").on(t.clinicId, t.patientId, t.createdAt),
     index("vitals_prescription_idx").on(t.prescriptionId),
-    uniqueIndex("vitals_clinic_day_token_uq").on(t.clinicId, t.visitDate, t.tokenNo),
+    uniqueIndex("vitals_visit_uq").on(t.visitId), // one set of vitals per visit (saving again corrects it)
   ],
 );
 

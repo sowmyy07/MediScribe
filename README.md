@@ -90,19 +90,21 @@ learned corrections and training examples carry its `clinic_id`, so nothing leak
 - Which hospital: `getCurrentContext()` only. Today each installation serves one hospital, picked by `CLINIC_ID` in `.env` (empty = the first one in the database); there is no hospital switching in the UI. With logins it becomes the signed-in user's hospital (then add Row-Level Security in Postgres as a second guard).
 - New hospital: `npm run clinic:create -- "Hospital name" "Doctor name"`, put the printed `CLINIC_ID` in that installation's `.env`, then fill in Settings.
 
-## Vitals and the waiting list
+## Today's queue (visits) and vitals
 
-The nurse opens **Vitals**, finds or adds the patient and enters height, weight, temperature (°F), pulse,
-BP, SpO₂, breathing rate, random blood sugar and a short complaint. Saving puts the patient on the
-doctor's **Waiting for the doctor** list (Home), first come first. Values outside the usual adult range are
-marked high / low (children are not flagged for pulse, BP or breathing). The doctor sees them on the
-patient screen; confirming the prescription links today's vitals to that visit, takes the patient off the
-list, and prints them under the patient's name. A second save the same day corrects the vitals instead of adding a new entry.
+A **visit** (`visits`) is one patient's day: token, status and times. Vitals are optional and belong to a visit.
+
+- **Front desk** finds or adds the patient and either presses **Add to queue without vitals** or saves vitals; both give a token.
+- Status: **Waiting → With doctor** (doctor presses **Call in**) **→ Seen** (Confirm & Print), or **No-show** (and **Back to queue**). A finished visit is never reopened.
+- A patient the doctor sees without going through the front desk still gets a visit when the prescription is confirmed, so the day's counts stay right.
+- Home shows today's counts (patients today, waiting, seen, no-show) and the queue in sections; everything updates live.
+- The patient screen shows the token, the patient ID in large brand colour, **First visit** or **Nth visit · last seen …**, and the visit status with its actions.
+- Vitals values outside the usual adult range are marked high / low (children are not flagged for pulse, BP or breathing) and print under the patient's name.
 
 ## Patient ID and token
 
 - **Patient ID**: a permanent number per hospital (`patients.patient_no`), shown as `PREFIX-0042`. The prefix is set in Settings (empty = the hospital's initials). Search accepts the ID (`SC-0042`, `42`, `#42`), phone or name.
-- **Token**: the day's queue number (`vitals.token_no` for `vitals.visit_date`), given when the nurse saves vitals; saving with nothing measured still gives a walk-in a token. It starts at 1 each day and shows large on the waiting list and the patient screen.
+- **Token**: the day's queue number (`visits.token_no` for `visits.visit_date`), given when the patient joins the queue. It starts at 1 each day and shows large in the queue and on the patient screen.
 - Both are handed out in `src/lib/numbering.ts` under a per-hospital lock, with unique indexes as a second guard.
 
 ## Live updates

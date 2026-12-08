@@ -6,16 +6,16 @@ import { PatientIdBadge, TokenBadge } from "@/components/ui/badges";
 import { Icon } from "@/components/ui/icons";
 import { LoadingPanel } from "@/components/ui/loading";
 import { Card, CardHeader, input, PageTitle } from "@/components/ui/ui";
-import { WaitingList } from "@/components/vitals/waiting-list";
+import { Queue } from "@/components/visits/queue";
 import { getCurrentContext } from "@/lib/current-clinic";
 import { patientCode, patientPrefix } from "@/lib/clinic/branding";
 import { getPatient } from "@/lib/patients";
-import { openVitals } from "@/lib/vitals/store";
+import { latestVisitToday } from "@/lib/visits";
 
 export default function VitalsPage({ searchParams }: PageProps<"/vitals">) {
   return (
     <div>
-      <PageTitle title="Vitals" subtitle="Find or add the patient, enter their vitals, and they join the doctor's waiting list." />
+      <PageTitle title="Front desk" subtitle="Find or add the patient and give a token. Vitals are optional: add them now or later." />
       <Suspense fallback={null}>
         <SavedBanner searchParams={searchParams} />
       </Suspense>
@@ -52,7 +52,7 @@ export default function VitalsPage({ searchParams }: PageProps<"/vitals">) {
 
 async function WaitingListFor({ searchParams }: { searchParams: PageProps<"/vitals">["searchParams"] }) {
   const { saved } = await searchParams;
-  return <WaitingList for="nurse" highlight={typeof saved === "string" ? saved : undefined} />;
+  return <Queue for="nurse" highlight={typeof saved === "string" ? saved : undefined} />;
 }
 
 async function SavedBanner({ searchParams }: { searchParams: PageProps<"/vitals">["searchParams"] }) {
@@ -61,7 +61,7 @@ async function SavedBanner({ searchParams }: { searchParams: PageProps<"/vitals"
   const { clinic } = await getCurrentContext();
   const patient = await getPatient(clinic.id, saved);
   if (!patient) return null;
-  const open = await openVitals(clinic.id, patient.id, clinic.timezone);
+  const open = await latestVisitToday(clinic.id, patient.id, clinic.timezone);
   return (
     <div className="mb-5 flex items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900" role="status">
       {open && <TokenBadge token={open.tokenNo} size="lg" />}

@@ -47,21 +47,6 @@ export async function recentPatients(clinicId: string): Promise<PatientListRow[]
     .limit(15);
 }
 
-/** Today's numbers for the home screen, in the hospital's time zone. */
-export async function todayStats(clinicId: string, timeZone: string) {
-  const today = sql`(now() at time zone ${timeZone})::date`;
-  const res = await db.execute<{ rx_today: number; patients_today: number; new_today: number; total: number }>(sql`
-    select
-      (select count(*)::int from prescriptions where clinic_id = ${clinicId} and status = 'confirmed'
-         and (confirmed_at at time zone ${timeZone})::date = ${today}) as rx_today,
-      (select count(distinct patient_id)::int from prescriptions where clinic_id = ${clinicId} and status = 'confirmed'
-         and (confirmed_at at time zone ${timeZone})::date = ${today}) as patients_today,
-      (select count(*)::int from patients where clinic_id = ${clinicId}
-         and (created_at at time zone ${timeZone})::date = ${today}) as new_today,
-      (select count(*)::int from patients where clinic_id = ${clinicId}) as total`);
-  return res.rows[0];
-}
-
 export async function getPatient(clinicId: string, id: string): Promise<PatientRow | undefined> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return undefined;
   const [row] = await db.select().from(patients).where(and(eq(patients.id, id), eq(patients.clinicId, clinicId)));

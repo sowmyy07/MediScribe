@@ -5,9 +5,9 @@ import { LoadingPanel } from "@/components/ui/loading";
 import { ListSkeleton, PatientList } from "@/components/patients/patient-list";
 import { Icon } from "@/components/ui/icons";
 import { Card, CardHeader, input } from "@/components/ui/ui";
-import { WaitingList } from "@/components/vitals/waiting-list";
+import { Queue } from "@/components/visits/queue";
 import { getCurrentContext } from "@/lib/current-clinic";
-import { todayStats } from "@/lib/patients";
+import { todayCounts } from "@/lib/visits";
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
@@ -17,7 +17,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
       </Suspense>
 
       <Suspense fallback={<LoadingPanel label="Loading the waiting list…" />}>
-        <WaitingList for="doctor" />
+        <Queue for="doctor" />
       </Suspense>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
@@ -59,13 +59,14 @@ function greetingFor(timeZone: string) {
 
 async function Greeting() {
   const { clinic, doctor } = await getCurrentContext();
-  const s = await todayStats(clinic.id, clinic.timezone);
+  const s = await todayCounts(clinic.id, clinic.timezone);
   const date = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: clinic.timezone });
+  // "Patients today" grows live as the front desk (and later WhatsApp bookings) add people.
   const stats = [
-    { label: "Prescriptions today", value: s.rx_today },
-    { label: "Patients seen today", value: s.patients_today },
-    { label: "New patients today", value: s.new_today },
-    { label: "All patients", value: s.total },
+    { label: "Patients today", value: s.total, tone: "text-slate-900", note: s.newPatients ? `${s.newPatients} new` : undefined },
+    { label: "Waiting", value: s.waiting + s.withDoctor, tone: "text-amber-700", note: s.withDoctor ? `${s.withDoctor} with doctor` : undefined },
+    { label: "Seen", value: s.done, tone: "text-emerald-700" },
+    { label: "No-show", value: s.noShow, tone: "text-slate-500" },
   ];
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
@@ -79,7 +80,10 @@ async function Greeting() {
         {stats.map((x) => (
           <div key={x.label} className="rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-xs">
             <dt className="text-xs text-slate-500">{x.label}</dt>
-            <dd className="mt-0.5 text-2xl font-semibold text-slate-900 tabular-nums">{x.value}</dd>
+            <dd className={`mt-0.5 text-2xl font-semibold tabular-nums ${x.tone}`}>
+              {x.value}
+              {x.note && <span className="ml-1.5 text-xs font-normal text-slate-500">{x.note}</span>}
+            </dd>
           </div>
         ))}
       </dl>

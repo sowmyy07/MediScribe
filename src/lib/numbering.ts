@@ -3,7 +3,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import type { db } from "@/db/client";
-import { patients, vitals } from "@/db/schema";
+import { patients, visits } from "@/db/schema";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -22,8 +22,8 @@ export async function nextPatientNo(tx: Tx, clinicId: string): Promise<number> {
 export async function nextToken(tx: Tx, clinicId: string, visitDate: string): Promise<number> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`token:${clinicId}:${visitDate}`}))`);
   const [row] = await tx
-    .select({ max: sql<number>`coalesce(max(${vitals.tokenNo}), 0)::int` })
-    .from(vitals)
-    .where(and(eq(vitals.clinicId, clinicId), eq(vitals.visitDate, visitDate)));
+    .select({ max: sql<number>`coalesce(max(${visits.tokenNo}), 0)::int` })
+    .from(visits)
+    .where(and(eq(visits.clinicId, clinicId), eq(visits.visitDate, visitDate)));
   return row.max + 1;
 }

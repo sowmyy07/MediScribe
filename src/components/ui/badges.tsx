@@ -1,6 +1,15 @@
 // Patient ID and token badges, used wherever a patient is shown.
 
-export function PatientIdBadge({ code }: { code: string }) {
+/** Patient ID. size="lg" is the prominent one on the patient screen (brand colour, large). */
+export function PatientIdBadge({ code, size = "sm" }: { code: string; size?: "sm" | "lg" }) {
+  if (size === "lg") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-2.5 py-1 font-mono text-base font-bold tracking-wider text-white shadow-sm">
+        <span className="text-[10px] font-semibold tracking-widest opacity-75">ID</span>
+        {code}
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold tracking-wide text-slate-700 ring-1 ring-slate-200 ring-inset">
       {code}

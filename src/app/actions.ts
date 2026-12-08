@@ -1,15 +1,16 @@
 "use server";
 // Every write the app makes. Each action checks its input and only touches the current clinic's rows.
 
-import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { aliases, auditLog, clinics, doctors, drugs, labTests, patients, prescriptionItems, prescriptions, prescriptionTests, vitals } from "@/db/schema";
+import { aliases, auditLog, clinics, doctors, drugs, labTests, patients, prescriptionItems, prescriptions, prescriptionTests, visits, vitals } from "@/db/schema";
 import { contrastWithWhite, isHex, LOGO_DATA_URL, MAX_LOGO_BYTES } from "@/lib/clinic/branding";
 import { getCurrentContext } from "@/lib/current-clinic";
-import { nextPatientNo, nextToken, todayIn } from "@/lib/numbering";
+import { nextPatientNo } from "@/lib/numbering";
+import { ensureVisit, type VisitStatus } from "@/lib/visits";
 import { toSearchKey } from "@/lib/rx-parser/normalize";
 import { type Option, saveDraftSchema } from "@/lib/rx/draft";
 import { VITALS, type VitalKey } from "@/lib/vitals/ranges";
@@ -201,19 +202,15 @@ export async function savePrescription(input: unknown): Promise<{ id: string } |
       );
     }
 
-    // The vitals taken today for this visit now belong to it, which also takes the patient off the waiting list.
+    // Close today's visit for this patient (or record one if they went straight in): it leaves the queue,
+    // and its vitals now belong to this prescription.
     if (patientId) {
+      const { visit } = await ensureVisit(tx, clinic.id, patientId, clinic.timezone);
       await tx
-        .update(vitals)
-        .set({ prescriptionId: row.id })
-        .where(
-          and(
-            eq(vitals.clinicId, clinic.id),
-            eq(vitals.patientId, patientId),
-            isNull(vitals.prescriptionId),
-            eq(vitals.visitDate, todayIn(clinic.timezone)),
-          ),
-        );
+        .update(visits)
+        .set({ status: "done", prescriptionId: row.id, completedAt: new Date(), calledAt: visit.calledAt ?? new Date() })
+        .where(eq(visits.id, visit.id));
+      await tx.update(vitals).set({ prescriptionId: row.id }).where(eq(vitals.visitId, visit.id));
     }
 
     // Learn from corrections: when what was heard is not the chosen item's own name, remember the pair.
@@ -409,34 +406,94 @@ export async function saveVitals(_prev: VitalsState, form: FormData): Promise<Vi
     respRate: values.respRate,
     sugarMgDl: values.sugarMgDl,
   };
-  // Saving with nothing measured still gives the patient a token, so walk-ins join the queue too.
-  const visitDate = todayIn(clinic.timezone);
-  const [open] = await db
-    .select({ id: vitals.id })
-    .from(vitals)
-    .where(and(eq(vitals.clinicId, clinic.id), eq(vitals.patientId, patient.id), isNull(vitals.prescriptionId), eq(vitals.visitDate, visitDate)))
-    .orderBy(desc(vitals.createdAt))
-    .limit(1);
-  const id = open
-    ? (await db.update(vitals).set(row).where(eq(vitals.id, open.id)).returning({ id: vitals.id }))[0].id
-    : await db.transaction(async (tx) => {
-        const tokenNo = await nextToken(tx, clinic.id, visitDate);
-        const [created] = await tx
-          .insert(vitals)
-          .values({ clinicId: clinic.id, patientId: patient.id, visitDate, tokenNo, ...row })
-          .returning({ id: vitals.id });
-        return created.id;
-      });
+  // The visit is created (with a token) if the patient is not in today's queue yet.
+  const { id, created } = await db.transaction(async (tx) => {
+    const { visit } = await ensureVisit(tx, clinic.id, patient.id, clinic.timezone);
+    // One set of vitals per visit: saving again corrects it.
+    const [existing] = await tx.select({ id: vitals.id }).from(vitals).where(eq(vitals.visitId, visit.id));
+    if (existing) {
+      await tx.update(vitals).set(row).where(eq(vitals.id, existing.id));
+      return { id: existing.id, created: false };
+    }
+    const [saved] = await tx
+      .insert(vitals)
+      .values({ clinicId: clinic.id, patientId: patient.id, visitId: visit.id, ...row })
+      .returning({ id: vitals.id });
+    return { id: saved.id, created: true };
+  });
   await db.insert(auditLog).values({
     clinicId: clinic.id,
     actorDoctorId: doctor.id,
     entity: "vitals",
     entityId: id,
-    action: open ? "update" : "create",
+    action: created ? "create" : "update",
     changes: { ...values, recordedBy, notes },
   });
 
   revalidatePath("/vitals");
   revalidatePath("/");
   redirect(form.get("back") === "patient" ? `/patients/${patient.id}` : `/vitals?saved=${patient.id}`);
+}
+
+// ---------- queue ----------
+
+/** Front desk: puts the patient in today's queue with a token, without vitals. */
+export async function addToQueue(form: FormData) {
+  const patientId = z.uuid().safeParse(form.get("patientId"));
+  if (!patientId.success) return;
+  const { clinic, doctor } = await getCurrentContext();
+  const [patient] = await db
+    .select({ id: patients.id })
+    .from(patients)
+    .where(and(eq(patients.id, patientId.data), eq(patients.clinicId, clinic.id)));
+  if (!patient) return;
+  const { visit, created } = await db.transaction((tx) => ensureVisit(tx, clinic.id, patient.id, clinic.timezone));
+  if (created) {
+    await db.insert(auditLog).values({ clinicId: clinic.id, actorDoctorId: doctor.id, entity: "visit", entityId: visit.id, action: "create", changes: { tokenNo: visit.tokenNo } });
+  }
+  revalidatePath("/vitals");
+  revalidatePath("/");
+  redirect(`/vitals?saved=${patient.id}`);
+}
+
+// Which moves are allowed: a finished visit is never reopened by mistake.
+const MOVES: Record<VisitStatus, VisitStatus[]> = {
+  waiting: ["with_doctor", "no_show"],
+  with_doctor: ["waiting", "no_show"],
+  no_show: ["waiting"],
+  done: [],
+};
+
+async function moveVisit(visitId: string, to: VisitStatus) {
+  if (!z.uuid().safeParse(visitId).success) return null;
+  const { clinic, doctor } = await getCurrentContext();
+  const [visit] = await db.select().from(visits).where(and(eq(visits.id, visitId), eq(visits.clinicId, clinic.id)));
+  if (!visit || !MOVES[visit.status].includes(to)) return visit ?? null;
+  const now = new Date();
+  await db
+    .update(visits)
+    .set({
+      status: to,
+      calledAt: to === "with_doctor" ? now : to === "waiting" ? null : visit.calledAt,
+      completedAt: to === "no_show" ? now : null,
+    })
+    .where(eq(visits.id, visit.id));
+  await db.insert(auditLog).values({ clinicId: clinic.id, actorDoctorId: doctor.id, entity: "visit", entityId: visit.id, action: to, changes: { from: visit.status } });
+  revalidatePath("/");
+  revalidatePath("/vitals");
+  return visit;
+}
+
+/** Doctor calls the patient in: they show as "With doctor" and the prescription screen opens. */
+export async function callIn(visitId: string) {
+  const visit = await moveVisit(visitId, "with_doctor");
+  if (visit) redirect(`/patients/${visit.patientId}`);
+}
+
+export async function markNoShow(visitId: string) {
+  await moveVisit(visitId, "no_show");
+}
+
+export async function backToQueue(visitId: string) {
+  await moveVisit(visitId, "waiting");
 }
