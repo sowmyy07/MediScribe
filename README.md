@@ -23,6 +23,18 @@ npm run dev                 # http://localhost:3000
 Free demo hosting on Render + Supabase: see [docs/deploy.md](docs/deploy.md). GitHub Pages cannot host this
 app: it needs a server (database, secret Deepgram key, live updates).
 
+## Demo data
+
+```bash
+npm run demo        # 18 made-up patients: past visits over the last months + today's queue (5 waiting, 2 seen, 1 no-show)
+npm run demo:clear  # remove only the demo patients
+```
+
+Demo patients are marked `patients.is_demo`; only they (and their visits, vitals and prescriptions) are ever
+removed, so real patients are safe. Running `npm run demo` again replaces the demo data, which also moves
+"today" to the current day. For the online demo, run it from your laptop against the hosted database:
+`DATABASE_URL="<Supabase session pooler URL>" npm run demo`.
+
 ## Layout
 
 | Path | What |
@@ -43,6 +55,7 @@ app: it needs a server (database, secret Deepgram key, live updates).
 | `src/app/settings/page.tsx`, `src/components/settings/*` | Hospital settings: name, logo, colour, doctor, letterpad or plain paper, footer, time zone |
 | `src/lib/current-clinic.ts` | The one place that decides which hospital a request belongs to (`CLINIC_ID`) |
 | `render.yaml`, `docs/deploy.md` | Free demo hosting (Render app + Supabase database) |
+| `scripts/demo-data.ts` | Loads or clears the made-up demo patients |
 | `scripts/create-clinic.ts` | Sets up a new hospital and its first doctor |
 | `src/components/shell/*`, `src/components/ui/*` | App frame (sidebar with the hospital's brand) and shared UI pieces |
 | `src/app/vitals/*`, `src/components/vitals/*`, `src/lib/vitals/*` | Nurse's vitals entry, the doctor's waiting list, normal-range flags |

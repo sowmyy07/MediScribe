@@ -1,6 +1,7 @@
 // Database tables. Every clinic-owned table carries clinic_id so many clinics can share one database.
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   date,
   index,
   integer,
@@ -69,6 +70,8 @@ export const patients = pgTable(
     ageYears: integer("age_years"),
     sex: sexEnum("sex"),
     phone: text("phone"),
+    // Made-up patient from `npm run demo` (removed by `npm run demo:clear`; real patients are never touched).
+    isDemo: boolean("is_demo").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [

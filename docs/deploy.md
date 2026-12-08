@@ -32,6 +32,17 @@ It looks like:
 2. **Settings**: enter the hospital, doctor and letterpad details.
 3. The mic works there because the address is `https`.
 
+## Demo patients (optional)
+
+To show a busy clinic, load 18 made-up patients with past visits and today's queue into the online database.
+On your laptop, in the project folder:
+
+```bash
+DATABASE_URL="<the same Supabase string as in Render>" npm run demo
+```
+
+Run it again on the morning of the demo so "today's queue" is for that day. `npm run demo:clear` removes them.
+
 ## Good to know (free plans)
 
 - **Render sleeps** after about 15 minutes with no visitors. The next visit takes 30–60 seconds. Open the link a couple of minutes before a demo.

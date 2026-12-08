@@ -19,8 +19,9 @@ export default function VitalsPage({ searchParams }: PageProps<"/vitals">) {
       <Suspense fallback={null}>
         <SavedBanner searchParams={searchParams} />
       </Suspense>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
-        <div className="space-y-6">
+      {/* Find or add on top (search first, as most patients are returning), today's queue full width below. */}
+      <div className="space-y-6">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <Card>
             <CardHeader icon="search" title="Find the patient" />
             <div className="p-4 sm:p-5">
@@ -29,22 +30,22 @@ export default function VitalsPage({ searchParams }: PageProps<"/vitals">) {
                 <input name="q" type="search" placeholder="Patient ID, phone or name" autoFocus autoComplete="off" aria-label="Search patients" className={`${input} w-full py-3 pl-11 text-base`} />
               </form>
             </div>
-            <Suspense fallback={<ListSkeleton />}>
-              <PatientList searchParams={searchParams} base="/vitals" />
-            </Suspense>
+            <div className="max-h-[26rem] overflow-y-auto">
+              <Suspense fallback={<ListSkeleton />}>
+                <PatientList searchParams={searchParams} base="/vitals" />
+              </Suspense>
+            </div>
           </Card>
-          <Card>
+          <Card className="h-fit">
             <CardHeader icon="plus" title="New patient" />
             <div className="p-5">
               <NewPatientForm next="vitals" />
             </div>
           </Card>
         </div>
-        <div className="xl:sticky xl:top-8 xl:self-start">
-          <Suspense fallback={<LoadingPanel label="Loading the waiting list…" />}>
-            <WaitingListFor searchParams={searchParams} />
-          </Suspense>
-        </div>
+        <Suspense fallback={<LoadingPanel label="Loading today's queue…" />}>
+          <WaitingListFor searchParams={searchParams} />
+        </Suspense>
       </div>
     </div>
   );
