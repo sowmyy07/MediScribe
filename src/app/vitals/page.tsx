@@ -4,6 +4,7 @@ import { NewPatientForm } from "@/components/new-patient-form";
 import { ListSkeleton, PatientList } from "@/components/patients/patient-list";
 import { PatientIdBadge, TokenBadge } from "@/components/ui/badges";
 import { Icon } from "@/components/ui/icons";
+import { LoadingPanel } from "@/components/ui/loading";
 import { Card, CardHeader, input, PageTitle } from "@/components/ui/ui";
 import { WaitingList } from "@/components/vitals/waiting-list";
 import { getCurrentContext } from "@/lib/current-clinic";
@@ -40,7 +41,7 @@ export default function VitalsPage({ searchParams }: PageProps<"/vitals">) {
           </Card>
         </div>
         <div className="xl:sticky xl:top-8 xl:self-start">
-          <Suspense fallback={<Card className="p-5 text-sm text-slate-500">Loading the waiting list…</Card>}>
+          <Suspense fallback={<LoadingPanel label="Loading the waiting list…" />}>
             <WaitingListFor searchParams={searchParams} />
           </Suspense>
         </div>

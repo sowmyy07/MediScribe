@@ -4,6 +4,7 @@ import { useActionState, useMemo, useState } from "react";
 import { type SettingsState, updateClinicSettings } from "@/app/actions";
 import { Letterhead } from "@/components/rx/letterhead";
 import { Icon } from "@/components/ui/icons";
+import { Spinner } from "@/components/ui/loading";
 import { btnGhost, btnPrimary, btnSecondary, Card, CardHeader, input } from "@/components/ui/ui";
 import { BRAND_PRESETS, contrastWithWhite, isHex } from "@/lib/clinic/branding";
 
@@ -316,7 +317,7 @@ export function SettingsForm({ clinic, doctor }: { clinic: ClinicFields; doctor:
         </Card>
         <div className="flex items-center gap-3">
           <button disabled={pending || !colorOk} className={`${btnPrimary} flex-1 py-2.5`}>
-            <Icon name="check" /> {pending ? "Saving…" : "Save settings"}
+            {pending ? <Spinner /> : <Icon name="check" />} {pending ? "Saving…" : "Save settings"}
           </button>
         </div>
         {state?.error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{state.error}</p>}

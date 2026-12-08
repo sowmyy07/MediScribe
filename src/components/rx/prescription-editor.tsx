@@ -22,6 +22,7 @@ import { Icon } from "@/components/ui/icons";
 import { btnGhost, btnPrimary, btnSecondary, Card, CardHeader, input } from "@/components/ui/ui";
 import { timeAgo } from "@/lib/format";
 import { VitalsChips } from "@/components/vitals/vitals-chips";
+import { Spinner } from "@/components/ui/loading";
 import { Picker } from "./picker";
 import { useRecorder } from "./use-recorder";
 
@@ -238,7 +239,7 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
               aria-label={rec.recording ? "Stop recording" : "Start recording"}
             >
               {rec.recording && <span className="absolute inset-0 animate-ping rounded-full bg-red-500/30" />}
-              <Icon name={rec.recording ? "stop" : "mic"} className="relative size-8" />
+              {status === "processing" ? <Spinner className="relative size-8" label="Reading" /> : <Icon name={rec.recording ? "stop" : "mic"} className="relative size-8" />}
             </button>
             <div className="min-w-0 flex-1 text-center sm:text-left">
               {rec.recording ? (
@@ -286,7 +287,7 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
               />
               <div className="flex gap-2 sm:flex-col">
                 <button type="button" onClick={reparseText} disabled={!transcript.trim() || busy} className={btnSecondary}>
-                  Read text
+                  {status === "processing" && <Spinner />} Read text
                 </button>
                 <button type="button" onClick={clearAll} disabled={busy} className={btnGhost}>
                   Clear all
@@ -579,7 +580,7 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
               )}
             </div>
             <button type="button" onClick={confirm} disabled={!canSave} className={`${btnPrimary} px-6 py-2.5 text-base`}>
-              <Icon name={isExample ? "check" : "printer"} className="size-5" />
+              {status === "saving" ? <Spinner className="size-5" /> : <Icon name={isExample ? "check" : "printer"} className="size-5" />}
               {status === "saving" ? "Saving…" : isExample ? "Save example" : "Confirm & Print"}
             </button>
           </div>

@@ -98,3 +98,17 @@ list, and prints them under the patient's name. A second save the same day corre
 - **Patient ID**: a permanent number per hospital (`patients.patient_no`), shown as `PREFIX-0042`. The prefix is set in Settings (empty = the hospital's initials). Search accepts the ID (`SC-0042`, `42`, `#42`), phone or name.
 - **Token**: the day's queue number (`vitals.token_no` for `vitals.visit_date`), given when the nurse saves vitals; saving with nothing measured still gives a walk-in a token. It starts at 1 each day and shows large on the waiting list and the patient screen.
 - Both are handed out in `src/lib/numbering.ts` under a per-hospital lock, with unique indexes as a second guard.
+
+## Live updates
+
+Every open screen updates by itself when anything changes for its hospital (a patient added, vitals or a
+token saved, a prescription confirmed, settings changed). The sidebar shows a green **Live** dot.
+
+1. Database triggers (`drizzle/0007_live_notify.sql`) send `NOTIFY mediscribe` with the hospital and table on every change, from any source, on commit.
+2. `src/lib/live/bus.ts` keeps one `LISTEN` connection per server and fans events out.
+3. `GET /api/live` streams them to the browser as Server-Sent Events (one-way push over plain HTTP, auto-reconnecting).
+4. `src/components/live/live-updates.tsx` re-fetches the page's data (`router.refresh()`), keeping whatever is being typed.
+
+SSE rather than WebSockets: the screens only need server-to-browser pushes, and SSE works through ordinary
+proxies and load balancers without a separate socket server. Because the signal comes from Postgres, it
+also works with several app servers.

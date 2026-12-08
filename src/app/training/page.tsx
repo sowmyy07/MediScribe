@@ -2,9 +2,10 @@
 // Each example teaches the reader names it misheard and the doctor's usual doses, and the score on the
 // right re-reads every example so you can see it get better, and which sentences it still gets wrong.
 import { Suspense } from "react";
-import { deleteExample } from "@/app/actions";
 import { PrescriptionEditor } from "@/components/rx/prescription-editor";
+import { DeleteExample } from "@/components/training/delete-example";
 import { Icon } from "@/components/ui/icons";
+import { LoadingPanel } from "@/components/ui/loading";
 import { Card, CardHeader, PageTitle } from "@/components/ui/ui";
 import { getCurrentContext } from "@/lib/current-clinic";
 import type { Field } from "@/lib/rx/compare";
@@ -22,7 +23,7 @@ export default function TrainingPage() {
         history={[]}
         mode="example"
         side={
-          <Suspense fallback={<Card className="p-5 text-sm text-slate-500">Scoring examples…</Card>}>
+          <Suspense fallback={<LoadingPanel label="Scoring the examples…" />}>
             <Score />
           </Suspense>
         }
@@ -96,7 +97,7 @@ async function Score() {
                     <li key={d}>{d}</li>
                   ))}
                 </ul>
-                <DeleteButton id={r.id} />
+                <DeleteExample id={r.id} />
               </li>
             ))}
           </ul>
@@ -110,7 +111,7 @@ async function Score() {
             {passing.map((r) => (
               <li key={r.id} className="flex items-start justify-between gap-2 text-slate-600">
                 <span>“{r.transcript}”</span>
-                <DeleteButton id={r.id} />
+                <DeleteExample id={r.id} />
               </li>
             ))}
           </ul>
@@ -118,15 +119,5 @@ async function Score() {
       )}
       </div>
     </Card>
-  );
-}
-
-function DeleteButton({ id }: { id: string }) {
-  return (
-    <form action={deleteExample.bind(null, id)}>
-      <button type="submit" className="text-xs text-slate-400 hover:text-red-600" title="Delete this example (if it was saved wrong)">
-        Delete
-      </button>
-    </form>
   );
 }

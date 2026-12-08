@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PrescriptionEditor } from "@/components/rx/prescription-editor";
 import { Icon } from "@/components/ui/icons";
+import { PageLoading } from "@/components/ui/loading";
 import { PatientIdBadge, TokenBadge } from "@/components/ui/badges";
 import { Avatar, btnSecondary, Card } from "@/components/ui/ui";
 import { patientCode, patientPrefix } from "@/lib/clinic/branding";
@@ -16,7 +17,7 @@ import { openVitals } from "@/lib/vitals/store";
 
 export default function PatientPage({ params }: PageProps<"/patients/[id]">) {
   return (
-    <Suspense fallback={<div className="h-24 animate-pulse rounded-2xl bg-slate-100" />}>
+    <Suspense fallback={<PageLoading label="Loading patient…" cards={3} />}>
       <PatientScreen params={params} />
     </Suspense>
   );

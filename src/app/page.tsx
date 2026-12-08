@@ -1,6 +1,7 @@
 // Home: today's numbers, find a returning patient by phone or name, or quickly add a new one.
 import { Suspense } from "react";
 import { NewPatientForm } from "@/components/new-patient-form";
+import { LoadingPanel } from "@/components/ui/loading";
 import { ListSkeleton, PatientList } from "@/components/patients/patient-list";
 import { Icon } from "@/components/ui/icons";
 import { Card, CardHeader, input } from "@/components/ui/ui";
@@ -15,7 +16,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
         <Greeting />
       </Suspense>
 
-      <Suspense fallback={<div className="h-24 animate-pulse rounded-2xl bg-slate-100" />}>
+      <Suspense fallback={<LoadingPanel label="Loading the waiting list…" />}>
         <WaitingList for="doctor" />
       </Suspense>
 

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { db } from "@/db/client";
 import { doctors, drugs, patients, prescriptionItems, prescriptions, prescriptionTests } from "@/db/schema";
 import { Letterhead } from "@/components/rx/letterhead";
+import { PageLoading } from "@/components/ui/loading";
 import { PrintControls } from "@/components/rx/print-controls";
 import { patientCode, patientPrefix } from "@/lib/clinic/branding";
 import { getCurrentContext } from "@/lib/current-clinic";
@@ -14,7 +15,7 @@ import { vitalsForPrescriptions } from "@/lib/vitals/store";
 
 export default function PrintPage({ params }: PageProps<"/prescriptions/[id]/print">) {
   return (
-    <Suspense fallback={<p className="text-sm text-slate-500">Loading prescription…</p>}>
+    <Suspense fallback={<PageLoading label="Preparing the print…" cards={1} />}>
       <PrintScreen params={params} />
     </Suspense>
   );

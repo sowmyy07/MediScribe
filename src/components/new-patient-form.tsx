@@ -2,6 +2,7 @@
 // Quick add: name, age, sex, phone. Enter saves and opens the patient.
 import { useActionState } from "react";
 import { createPatient } from "@/app/actions";
+import { Spinner } from "@/components/ui/loading";
 import { btnPrimary, input } from "@/components/ui/ui";
 
 const label = "mb-1 block text-xs font-medium text-slate-600";
@@ -49,6 +50,7 @@ export function NewPatientForm({ next }: { next?: "vitals" }) {
       </div>
       {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
       <button disabled={pending} className={`${btnPrimary} w-full py-2.5`}>
+        {pending && <Spinner />}
         {pending ? "Saving…" : next === "vitals" ? "Add patient & enter vitals" : "Add patient & start prescription"}
       </button>
     </form>

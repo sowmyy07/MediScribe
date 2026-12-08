@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveVitals, type VitalsState } from "@/app/actions";
 import { Icon } from "@/components/ui/icons";
+import { Spinner } from "@/components/ui/loading";
 import { btnPrimary, btnSecondary, Card, CardHeader, input } from "@/components/ui/ui";
 import { bmi, bmiFlag, type Flag, flagFor, VITALS, type VitalKey, type VitalValues } from "@/lib/vitals/ranges";
 
@@ -160,7 +161,7 @@ export function VitalsForm({ patientId, ageYears, initial, back }: { patientId: 
             Cancel
           </Link>
           <button disabled={pending} className={`${btnPrimary} px-6 py-2.5 text-base`}>
-            <Icon name="check" className="size-5" /> {pending ? "Saving…" : back ? "Save vitals" : "Save & send to doctor"}
+            {pending ? <Spinner className="size-5" /> : <Icon name="check" className="size-5" />} {pending ? "Saving…" : back ? "Save vitals" : "Save & send to doctor"}
           </button>
         </div>
       </div>

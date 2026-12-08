@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Avatar } from "@/components/ui/ui";
 import { DEFAULT_BRAND, initials, isHex } from "@/lib/clinic/branding";
 import { getCurrentContext } from "@/lib/current-clinic";
+import { LiveUpdates } from "@/components/live/live-updates";
 import { NavLinks } from "./nav-links";
 
 /** Sets the hospital's colour for the whole app (validated #rrggbb, so it is safe inside <style>). */
@@ -23,6 +24,9 @@ export function Sidebar() {
         <Suspense fallback={<div className="h-9 md:h-28" />}>
           <NavLinks />
         </Suspense>
+      </div>
+      <div className="md:px-1">
+        <LiveUpdates />
       </div>
       <Suspense fallback={null}>
         <Who />
