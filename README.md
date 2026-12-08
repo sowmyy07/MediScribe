@@ -1,0 +1,100 @@
+# MediScribe
+
+Voice-first prescriptions for small clinics: the doctor speaks, the app fills in medicines, tests and the review date, the doctor confirms, then prints on their letterpad.
+
+## Run locally
+
+Needs Node 20+ (`nvm use`) and PostgreSQL (Postgres.app locally).
+
+```bash
+nvm use
+npm install
+cp .env.example .env        # set DATABASE_URL
+createdb mediscribe
+npm run db:migrate          # tables + pg_trgm / fuzzystrmatch
+npm run db:seed             # demo clinic, doctor, placeholder drugs and tests
+npm test                    # parser tests
+npm run try -- "A to Z NS morning 1 night 1 for 10 days, tests CBC, review after 5 days"
+npm run dev                 # http://localhost:3000
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/db/schema.ts` | All tables. Every clinic-owned row has `clinic_id` |
+| `src/db/seed-data.ts` | Placeholder drug and test catalogue (replace with the doctor's list) |
+| `src/lib/rx-parser/parse.ts` | Rule-based parser: text -> medicines, dose, duration, food, tests, review |
+| `src/lib/rx-parser/matcher.ts` | Finds the catalogue drug/test: saved correction -> exact -> fuzzy/sound-alike |
+| `scripts/try-dictation.ts` | Prints what the confirm screen would show for a dictation |
+| `drizzle/` | SQL migrations |
+| `src/app/page.tsx` | Home: search patient by phone/name, quick add |
+| `src/app/patients/[id]/page.tsx` | Patient screen: mic, confirm screen, previous visits + Repeat |
+| `src/app/prescriptions/[id]/print/page.tsx` | Print on the letterpad (adjustable header space) |
+| `src/app/actions.ts` | All writes: patient, save prescription (+ learn corrections, audit), add catalogue item |
+| `src/app/api/transcribe` | Audio -> Deepgram -> parsed draft (key stays on the server) |
+| `src/app/api/parse`, `src/app/api/catalogue` | Typed text -> draft; search box for the picker |
+| `src/lib/stt/deepgram.ts` | The only file that knows the speech-to-text provider |
+| `src/app/settings/page.tsx`, `src/components/settings/*` | Hospital settings: name, logo, colour, doctor, letterpad or plain paper, footer, time zone |
+| `src/lib/current-clinic.ts` | The one place that decides which hospital a request belongs to (`CLINIC_ID`) |
+| `scripts/create-clinic.ts` | Sets up a new hospital and its first doctor |
+| `src/components/shell/*`, `src/components/ui/*` | App frame (sidebar with the hospital's brand) and shared UI pieces |
+| `src/app/vitals/*`, `src/components/vitals/*`, `src/lib/vitals/*` | Nurse's vitals entry, the doctor's waiting list, normal-range flags |
+| `src/app/training/page.tsx` | Training: save corrected example dictations; score how well the reader reads them |
+| `src/lib/rx/habits.ts`, `evaluate.ts`, `compare.ts` | Usual dose per drug; re-read and score all examples |
+| `src/lib/rx/apply.ts` | Applies a dictation to the on-screen list: continue same, update, remove |
+| `src/components/rx/*` | Recorder, picker, confirm screen, print controls |
+
+## Safety rules
+
+- Nothing is saved until the doctor presses Confirm. Every medicine and test must be a catalogue item.
+- Not-found and low-confidence names are never auto-selected; the doctor picks or adds them.
+- A heard strength that differs from the match (Thyronorm 25 vs 50), or no strength when several exist, is "check", never auto-selected.
+- Every confirm is in `audit_log`; corrections are learned per clinic in `aliases`.
+
+## How a dictation is read
+
+1. Normalise (`normalize.ts`): lowercase, number words to digits ("one zero one" -> "1 0 1").
+2. Take out the review phrase ("review after 5 days").
+3. Split on commas / full stops / "next". A piece with only dose words joins the previous medicine.
+4. Per piece, cut out duration, quantity, dose pattern (1-0-1, morning/night, OD/BD/TDS/HS/SOS), food and form. What is left is the drug name.
+5. Pieces after "tests" / "investigations" / "do" / "get", or naming a scan, become investigations. Plain English around a test name ("do", "test", "done", "please") is dropped.
+6. Commands about the list (`parse.ts` `readCommands`): "continue same tablets for 2 weeks" copies the last prescription's medicines with the new duration ("same prescription" also copies tests), "remove / stop / delete Dolo 650" takes a row off, "... except Dolo 650" does both.
+7. The matcher maps each name to the catalogue; anything not found is shown to the doctor, never guessed.
+8. The confirm screen applies it all (`src/lib/rx/apply.ts`): repeat, then new rows (a medicine already on the list is updated, not added twice), then removes. A remove that could mean several rows ("remove pan" with Pan 40 and Pan D) removes nothing and asks. Each dictation's changes can be undone.
+
+## How it gets smarter
+
+Every confirmed prescription and every Training example teaches it, with no AI model to retrain:
+
+- **Names**: a corrected name ("2 Z NS" -> A to Z NS) is remembered per clinic (`aliases`).
+- **Usual dose**: a medicine said without dose / days / food gets the doctor's usual ones once he has used them at least twice the same way (`habits.ts`). The row is marked "usual".
+- **Hearing**: his most-used medicine names are sent to Deepgram as hints.
+- **Wording**: new ways of saying things need a parser rule. The Training page re-reads every saved example and lists the ones still read wrong; those sentences are the to-do list for `parse.ts`, and each fix is checked against all the others.
+
+## One engine, many hospitals
+
+Everything a hospital makes its own is one row in `clinics` (name, tagline, address, phone, email, logo,
+brand colour, time zone, letterpad mode, header and footer space, footer line) plus its `doctors`. The parser, matcher,
+screens and print layout are shared. Each hospital's patients, prescriptions, added medicines/tests,
+learned corrections and training examples carry its `clinic_id`, so nothing leaks between hospitals.
+
+- The brand colour drives the whole UI through CSS variables (`--brand`, Tailwind `bg-brand` etc.) and the printed header.
+- Printing: on the hospital's own pre-printed letterpad (blank space kept at the top and bottom for its header and footer, set in Settings or on the print page) or on plain paper with our header.
+- Which hospital: `getCurrentContext()` only. Today each installation serves one hospital, picked by `CLINIC_ID` in `.env` (empty = the first one in the database); there is no hospital switching in the UI. With logins it becomes the signed-in user's hospital (then add Row-Level Security in Postgres as a second guard).
+- New hospital: `npm run clinic:create -- "Hospital name" "Doctor name"`, put the printed `CLINIC_ID` in that installation's `.env`, then fill in Settings.
+
+## Vitals and the waiting list
+
+The nurse opens **Vitals**, finds or adds the patient and enters height, weight, temperature (°F), pulse,
+BP, SpO₂, breathing rate, random blood sugar and a short complaint. Saving puts the patient on the
+doctor's **Waiting for the doctor** list (Home), first come first. Values outside the usual adult range are
+marked high / low (children are not flagged for pulse, BP or breathing). The doctor sees them on the
+patient screen; confirming the prescription links today's vitals to that visit, takes the patient off the
+list, and prints them under the patient's name. A second save the same day corrects the vitals instead of adding a new entry.
+
+## Patient ID and token
+
+- **Patient ID**: a permanent number per hospital (`patients.patient_no`), shown as `PREFIX-0042`. The prefix is set in Settings (empty = the hospital's initials). Search accepts the ID (`SC-0042`, `42`, `#42`), phone or name.
+- **Token**: the day's queue number (`vitals.token_no` for `vitals.visit_date`), given when the nurse saves vitals; saving with nothing measured still gives a walk-in a token. It starts at 1 each day and shows large on the waiting list and the patient screen.
+- Both are handed out in `src/lib/numbering.ts` under a per-hospital lock, with unique indexes as a second guard.

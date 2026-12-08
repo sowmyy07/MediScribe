@@ -1,0 +1,1 @@
+ALTER TABLE "clinics" ADD COLUMN "letterpad_bottom_margin_mm" integer DEFAULT 25 NOT NULL;
