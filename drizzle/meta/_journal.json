@@ -78,6 +78,13 @@
       "when": 1796735370734,
       "tag": "0010_demo_flag",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796736590617,
+      "tag": "0011_rename_live_channel",
+      "breakpoints": true
     }
   ]
 }

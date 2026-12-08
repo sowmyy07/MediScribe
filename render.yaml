@@ -3,6 +3,8 @@
 # never in this file.
 services:
   - type: web
+    # Must match the existing Render service name; renaming it here would create a second service.
+    # The app itself is Dhanvaani; rename the service in the Render dashboard first, then here.
     name: mediscribe
     runtime: node
     plan: free

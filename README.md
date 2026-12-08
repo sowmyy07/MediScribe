@@ -1,4 +1,6 @@
-# MediScribe
+# Dhanvaani
+
+*Dhanvan(tari), the god of health, + vaani, voice: the healer's voice.*
 
 Voice-first prescriptions for small clinics: the doctor speaks, the app fills in medicines, tests and the review date, the doctor confirms, then prints on their letterpad.
 
@@ -10,7 +12,7 @@ Needs Node 20+ (`nvm use`) and PostgreSQL (Postgres.app locally).
 nvm use
 npm install
 cp .env.example .env        # set DATABASE_URL
-createdb mediscribe
+createdb dhanvaani
 npm run db:migrate          # tables + pg_trgm / fuzzystrmatch
 npm run db:seed             # demo clinic, doctor, placeholder drugs and tests
 npm test                    # parser tests
@@ -125,7 +127,7 @@ A **visit** (`visits`) is one patient's day: token, status and times. Vitals are
 Every open screen updates by itself when anything changes for its hospital (a patient added, vitals or a
 token saved, a prescription confirmed, settings changed). The sidebar shows a green **Live** dot.
 
-1. Database triggers (`drizzle/0007_live_notify.sql`) send `NOTIFY mediscribe` with the hospital and table on every change, from any source, on commit.
+1. Database triggers (`drizzle/0007_live_notify.sql`) send `NOTIFY dhanvaani` with the hospital and table on every change, from any source, on commit.
 2. `src/lib/live/bus.ts` keeps one `LISTEN` connection per server and fans events out.
 3. `GET /api/live` streams them to the browser as Server-Sent Events (one-way push over plain HTTP, auto-reconnecting).
 4. `src/components/live/live-updates.tsx` re-fetches the page's data (`router.refresh()`), keeping whatever is being typed.

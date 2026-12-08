@@ -8,8 +8,8 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "MediScribe",
-  description: "MediScribe: voice prescriptions for clinics and hospitals",
+  title: "Dhanvaani",
+  description: "Dhanvaani: voice prescriptions for clinics and hospitals",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

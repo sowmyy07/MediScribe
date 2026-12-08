@@ -1,4 +1,4 @@
-# Deploy for a demo (free): Render + Supabase
+# Deploy Dhanvaani for a demo (free): Render + Supabase
 
 The app runs on **Render** (free web service). The database is **Supabase** (free Postgres, Mumbai region).
 Every push to `main` redeploys automatically. About 15 minutes of setup.
@@ -6,7 +6,7 @@ Every push to `main` redeploys automatically. About 15 minutes of setup.
 ## 1. Database: Supabase
 
 1. Sign up at <https://supabase.com> and click **New project**.
-2. Name `mediscribe`, region **South Asia (Mumbai)**. Choose a database password and keep it safe.
+2. Name `dhanvaani`, region **South Asia (Mumbai)**. Choose a database password and keep it safe.
 3. When the project is ready, click **Connect** (top of the page) and copy the **Session pooler** connection string.
    - Not "Direct connection": Render cannot reach it.
    - Not "Transaction pooler": live updates need a session connection.
@@ -19,7 +19,7 @@ It looks like:
 ## 2. App: Render
 
 1. Sign up at <https://render.com> with your GitHub account.
-2. **New → Blueprint**, pick the `MediScribe` repository. Render reads `render.yaml`.
+2. **New → Blueprint**, pick the app's repository. Render reads `render.yaml`.
 3. It asks for two values:
    - `DATABASE_URL`: the Supabase string from step 1
    - `DEEPGRAM_API_KEY`: your Deepgram key
@@ -28,7 +28,7 @@ It looks like:
 
 ## 3. Use it
 
-1. Open the address Render shows (`https://mediscribe-….onrender.com`).
+1. Open the address Render shows (`https://….onrender.com`).
 2. **Settings**: enter the hospital, doctor and letterpad details.
 3. The mic works there because the address is `https`.
 

@@ -1,5 +1,5 @@
 // One shared Postgres LISTEN connection per server process. Database triggers send a NOTIFY on every
-// change (drizzle/0007_live_notify.sql); this fans each one out to the open live streams.
+// change (drizzle/0007_live_notify.sql, renamed in 0011); this fans each one out to the open live streams.
 // Because the signal comes from the database, it works across several app servers too.
 import "server-only";
 import { Client } from "pg";
@@ -11,7 +11,7 @@ export interface LiveEvent {
 }
 type Listener = (e: LiveEvent) => void;
 
-const CHANNEL = "mediscribe";
+const CHANNEL = "dhanvaani";
 const RETRY_MS = 2000;
 
 class LiveBus {
@@ -63,5 +63,5 @@ class LiveBus {
 }
 
 // Survives dev hot reloads, so there is only ever one listener per process.
-const g = globalThis as unknown as { __mediscribeLive?: LiveBus };
-export const liveBus = (g.__mediscribeLive ??= new LiveBus());
+const g = globalThis as unknown as { __dhanvaaniLive?: LiveBus };
+export const liveBus = (g.__dhanvaaniLive ??= new LiveBus());
