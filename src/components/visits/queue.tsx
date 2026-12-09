@@ -54,7 +54,7 @@ export async function Queue({ for: who, highlight }: { for: Who; highlight?: str
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center">
           {who === "doctor" && v.status === "waiting" && (
-            <form action={callIn.bind(null, v.id)}>
+            <form action={callIn.bind(null, v.id, p.id)}>
               <SubmitButton className={`${btnPrimary} px-3 py-1.5 text-xs`} pendingText="Calling…">
                 <Icon name="chevronRight" className="size-3.5" /> Call in
               </SubmitButton>

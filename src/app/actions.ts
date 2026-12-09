@@ -1,16 +1,17 @@
 "use server";
 // Every write the app makes. Each action checks its input and only touches the current clinic's rows.
 
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { aliases, auditLog, clinics, doctors, drugs, labTests, patients, prescriptionItems, prescriptions, prescriptionTests, visits, vitals } from "@/db/schema";
 import { contrastWithWhite, isHex, LOGO_DATA_URL, MAX_LOGO_BYTES } from "@/lib/clinic/branding";
-import { getCurrentContext } from "@/lib/current-clinic";
+import { forgetCurrentContext, getCurrentContext } from "@/lib/current-clinic";
 import { nextPatientNo } from "@/lib/numbering";
-import { ensureVisit, openVisit, seenWithoutRx, type VisitStatus } from "@/lib/visits";
+import { ensureVisit, moveVisitTo, openVisit, queueVisit, seenWithoutRx, type VisitStatus } from "@/lib/visits";
 import { toSearchKey } from "@/lib/rx-parser/normalize";
 import { type Option, saveDraftSchema } from "@/lib/rx/draft";
 import { VITALS, type VitalKey } from "@/lib/vitals/ranges";
@@ -261,6 +262,7 @@ export async function updateLetterpadMargin(mm: number, edge: "top" | "bottom" =
     .update(clinics)
     .set(edge === "top" ? { letterpadTopMarginMm: value } : { letterpadBottomMarginMm: value })
     .where(eq(clinics.id, clinic.id));
+  forgetCurrentContext();
 }
 
 // ---------- training ----------
@@ -350,6 +352,7 @@ export async function updateClinicSettings(_prev: SettingsState, form: FormData)
       changes: { ...fields, logoChanged: Boolean(logo), doctorName, qualification, registrationNo },
     });
   });
+  forgetCurrentContext();
   revalidatePath("/", "layout");
   return { saved: true };
 }
@@ -390,12 +393,6 @@ export async function saveVitals(_prev: VitalsState, form: FormData): Promise<Vi
   const { patientId, recordedBy, notes, ...values } = parsed.data;
 
   const { clinic, doctor } = await getCurrentContext();
-  const [patient] = await db
-    .select({ id: patients.id })
-    .from(patients)
-    .where(and(eq(patients.id, patientId), eq(patients.clinicId, clinic.id)));
-  if (!patient) return { error: "Patient not found" };
-
   const row = {
     recordedBy,
     notes,
@@ -409,33 +406,30 @@ export async function saveVitals(_prev: VitalsState, form: FormData): Promise<Vi
     respRate: values.respRate,
     sugarMgDl: values.sugarMgDl,
   };
-  // The visit is created (with a token) if the patient is not in today's queue yet.
-  const { id, created } = await db.transaction(async (tx) => {
-    const { visit } = await ensureVisit(tx, clinic.id, patient.id, clinic.timezone);
-    // One set of vitals per visit: saving again corrects it.
-    const [existing] = await tx.select({ id: vitals.id }).from(vitals).where(eq(vitals.visitId, visit.id));
-    if (existing) {
-      await tx.update(vitals).set(row).where(eq(vitals.id, existing.id));
-      return { id: existing.id, created: false };
-    }
-    const [saved] = await tx
-      .insert(vitals)
-      .values({ clinicId: clinic.id, patientId: patient.id, visitId: visit.id, ...row })
-      .returning({ id: vitals.id });
-    return { id: saved.id, created: true };
-  });
-  await db.insert(auditLog).values({
-    clinicId: clinic.id,
-    actorDoctorId: doctor.id,
-    entity: "vitals",
-    entityId: id,
-    action: created ? "create" : "update",
-    changes: { ...values, recordedBy, notes },
-  });
+  // Two round trips: the visit (with a token if the patient is not in today's queue yet), then the vitals.
+  const visit = await queueVisit(clinic.id, patientId, clinic.timezone);
+  if (!visit) return { error: "Patient not found" };
+  // One set of vitals per visit: saving again corrects it.
+  const [saved] = await db
+    .insert(vitals)
+    .values({ clinicId: clinic.id, patientId, visitId: visit.id, ...row })
+    .onConflictDoUpdate({ target: vitals.visitId, set: row })
+    .returning({ id: vitals.id, created: sql<boolean>`(xmax = 0)` });
+  // The audit row is written after the response is sent, so the nurse does not wait for it.
+  after(() =>
+    db.insert(auditLog).values({
+      clinicId: clinic.id,
+      actorDoctorId: doctor.id,
+      entity: "vitals",
+      entityId: saved.id,
+      action: saved.created ? "create" : "update",
+      changes: { ...values, recordedBy, notes },
+    }),
+  );
 
   revalidatePath("/vitals");
   revalidatePath("/");
-  redirect(form.get("back") === "patient" ? `/patients/${patient.id}` : `/vitals?saved=${patient.id}`);
+  redirect(form.get("back") === "patient" ? `/patients/${patientId}` : `/vitals?saved=${patientId}`);
 }
 
 // ---------- queue ----------
@@ -445,52 +439,32 @@ export async function addToQueue(form: FormData) {
   const patientId = z.uuid().safeParse(form.get("patientId"));
   if (!patientId.success) return;
   const { clinic, doctor } = await getCurrentContext();
-  const [patient] = await db
-    .select({ id: patients.id })
-    .from(patients)
-    .where(and(eq(patients.id, patientId.data), eq(patients.clinicId, clinic.id)));
-  if (!patient) return;
-  const { visit, created } = await db.transaction((tx) => ensureVisit(tx, clinic.id, patient.id, clinic.timezone));
-  if (created) {
-    await db.insert(auditLog).values({ clinicId: clinic.id, actorDoctorId: doctor.id, entity: "visit", entityId: visit.id, action: "create", changes: { tokenNo: visit.tokenNo } });
+  const visit = await queueVisit(clinic.id, patientId.data, clinic.timezone);
+  if (!visit) return;
+  if (visit.created) {
+    after(() =>
+      db.insert(auditLog).values({ clinicId: clinic.id, actorDoctorId: doctor.id, entity: "visit", entityId: visit.id, action: "create", changes: { tokenNo: visit.tokenNo } }),
+    );
   }
   revalidatePath("/vitals");
   revalidatePath("/");
-  redirect(`/vitals?saved=${patient.id}`);
+  redirect(`/vitals?saved=${patientId.data}`);
 }
-
-// Which moves are allowed: a finished visit is never reopened by mistake.
-const MOVES: Record<VisitStatus, VisitStatus[]> = {
-  waiting: ["with_doctor", "no_show", "done"],
-  with_doctor: ["waiting", "no_show", "done"],
-  no_show: ["waiting"],
-  done: [],
-};
 
 async function moveVisit(visitId: string, to: VisitStatus) {
   if (!z.uuid().safeParse(visitId).success) return null;
   const { clinic, doctor } = await getCurrentContext();
-  const [visit] = await db.select().from(visits).where(and(eq(visits.id, visitId), eq(visits.clinicId, clinic.id)));
-  if (!visit || !MOVES[visit.status].includes(to)) return visit ?? null;
-  const now = new Date();
-  await db
-    .update(visits)
-    .set({
-      status: to,
-      calledAt: to === "with_doctor" ? now : to === "waiting" ? null : visit.calledAt,
-      completedAt: to === "no_show" || to === "done" ? now : null,
-    })
-    .where(eq(visits.id, visit.id));
-  await db.insert(auditLog).values({ clinicId: clinic.id, actorDoctorId: doctor.id, entity: "visit", entityId: visit.id, action: to, changes: { from: visit.status } });
+  const moved = await moveVisitTo(clinic.id, doctor.id, visitId, to);
   revalidatePath("/");
   revalidatePath("/vitals");
-  return visit;
+  return moved;
 }
 
 /** Doctor calls the patient in: they show as "With doctor" and the prescription screen opens. */
-export async function callIn(visitId: string) {
-  const visit = await moveVisit(visitId, "with_doctor");
-  if (visit) redirect(`/patients/${visit.patientId}`);
+export async function callIn(visitId: string, patientId?: string) {
+  const moved = await moveVisit(visitId, "with_doctor");
+  const id = moved?.patientId ?? patientId;
+  if (id) redirect(`/patients/${id}`);
 }
 
 export async function markNoShow(visitId: string) {

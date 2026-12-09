@@ -74,18 +74,16 @@ export async function patientHistory(clinicId: string, patientId: string, limit 
   if (!rxs.length) return [];
   const ids = rxs.map((r) => r.id);
 
-  const items = await db
-    .select({ item: prescriptionItems, brandName: drugs.brandName, form: drugs.form })
-    .from(prescriptionItems)
-    .leftJoin(drugs, eq(drugs.id, prescriptionItems.drugId))
-    .where(inArray(prescriptionItems.prescriptionId, ids))
-    .orderBy(prescriptionItems.sortOrder);
-  const tests = await db
-    .select()
-    .from(prescriptionTests)
-    .where(inArray(prescriptionTests.prescriptionId, ids))
-    .orderBy(prescriptionTests.sortOrder);
-  const visitVitals = await vitalsForPrescriptions(clinicId, ids);
+  const [items, tests, visitVitals] = await Promise.all([
+    db
+      .select({ item: prescriptionItems, brandName: drugs.brandName, form: drugs.form })
+      .from(prescriptionItems)
+      .leftJoin(drugs, eq(drugs.id, prescriptionItems.drugId))
+      .where(inArray(prescriptionItems.prescriptionId, ids))
+      .orderBy(prescriptionItems.sortOrder),
+    db.select().from(prescriptionTests).where(inArray(prescriptionTests.prescriptionId, ids)).orderBy(prescriptionTests.sortOrder),
+    vitalsForPrescriptions(clinicId, ids),
+  ]);
 
   return rxs.map((rx) => ({
     id: rx.id,

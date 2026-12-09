@@ -7,6 +7,14 @@ import { useEffect, useRef, useState } from "react";
 
 type Status = "connecting" | "live" | "offline";
 const DEBOUNCE_MS = 250; // a save touching several rows refreshes once
+const HOLD_MS = 1500;
+
+// A click on this screen already brings fresh data back with its answer, so the live refresh its own
+// change triggers is put off for a moment instead of loading the page twice on a slow server.
+let holdUntil = 0;
+export function holdLiveRefresh() {
+  holdUntil = Date.now() + HOLD_MS;
+}
 
 export function LiveUpdates() {
   const router = useRouter();
@@ -16,8 +24,10 @@ export function LiveUpdates() {
   useEffect(() => {
     const refresh = () => {
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => router.refresh(), DEBOUNCE_MS);
+      timer.current = setTimeout(() => router.refresh(), Math.max(DEBOUNCE_MS, holdUntil - Date.now()));
     };
+    // Every form saved on this screen (vitals, add to queue, call in ...).
+    document.addEventListener("submit", holdLiveRefresh, true);
     const es = new EventSource("/api/live");
     es.onopen = () => setStatus("live");
     es.onerror = () => setStatus(es.readyState === EventSource.CLOSED ? "offline" : "connecting");
@@ -28,6 +38,7 @@ export function LiveUpdates() {
     return () => {
       es.close();
       document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("submit", holdLiveRefresh, true);
       if (timer.current) clearTimeout(timer.current);
     };
   }, [router]);

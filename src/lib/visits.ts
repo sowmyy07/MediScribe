@@ -64,6 +64,75 @@ export async function ensureVisit(tx: Tx, clinicId: string, patientId: string, t
   return { visit, created: true };
 }
 
+/**
+ * Puts the patient in today's queue in ONE database round trip: returns their open visit, or adds one
+ * with the next token. Two desks adding at the same moment can pick the same token; the unique index
+ * rejects the second (it inserts nothing) and it simply tries again. Null if the patient is not found.
+ */
+export async function queueVisit(clinicId: string, patientId: string, tz: string): Promise<{ id: string; tokenNo: number; created: boolean } | null> {
+  const day = todayIn(tz);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { rows } = await db.execute<{ id: string; token_no: number; created: boolean; patient_ok: boolean }>(sql`
+      with p as (select id from patients where id = ${patientId} and clinic_id = ${clinicId}),
+      o as (
+        select v.id, v.token_no from visits v join p on p.id = v.patient_id
+        where v.clinic_id = ${clinicId} and v.visit_date = ${day} and v.status in ('waiting', 'with_doctor')
+        order by v.token_no desc limit 1
+      ),
+      n as (
+        insert into visits (clinic_id, patient_id, visit_date, token_no)
+        select ${clinicId}::uuid, p.id, ${day}::date,
+          coalesce((select max(token_no) from visits where clinic_id = ${clinicId} and visit_date = ${day}), 0) + 1
+        from p where not exists (select 1 from o)
+        on conflict do nothing
+        returning id, token_no
+      )
+      select id, token_no, false as created, true as patient_ok from o
+      union all select id, token_no, true, true from n
+      union all select null, null, false, exists (select 1 from p) where not exists (select 1 from o)`);
+    const hit = rows.find((r) => r.id);
+    if (hit) return { id: hit.id, tokenNo: hit.token_no, created: hit.created };
+    if (!rows.some((r) => r.patient_ok)) return null;
+  }
+  throw new Error("Could not give a token, please try again");
+}
+
+// For each target status, where a visit may move from: a finished visit is never reopened by mistake.
+const MOVES_FROM: Record<VisitStatus, VisitStatus[]> = {
+  waiting: ["with_doctor", "no_show"],
+  with_doctor: ["waiting"],
+  done: ["waiting", "with_doctor"],
+  no_show: ["waiting", "with_doctor"],
+};
+
+/** Moves a visit (call in, back to queue, seen, no-show) and writes the audit row, in ONE round trip. */
+export async function moveVisitTo(clinicId: string, doctorId: string, visitId: string, to: VisitStatus): Promise<{ patientId: string } | null> {
+  const from = sql.join(
+    MOVES_FROM[to].map((s) => sql`${s}`),
+    sql`, `,
+  );
+  const { rows } = await db.execute<{ patient_id: string }>(sql`
+    with old as (
+      select id, status from visits
+      where id = ${visitId} and clinic_id = ${clinicId} and status in (${from})
+      for update
+    ),
+    upd as (
+      update visits v set
+        status = ${to},
+        called_at = case when ${to}::text = 'with_doctor' then now() when ${to}::text = 'waiting' then null else v.called_at end,
+        completed_at = case when ${to}::text in ('done', 'no_show') then now() else null end
+      from old where v.id = old.id
+      returning v.id, v.patient_id, old.status as from_status
+    ),
+    audit as (
+      insert into audit_log (clinic_id, actor_doctor_id, entity, entity_id, action, changes)
+      select ${clinicId}::uuid, ${doctorId}::uuid, 'visit', id, ${to}::text, jsonb_build_object('from', from_status) from upd
+    )
+    select patient_id from upd`);
+  return rows[0] ? { patientId: rows[0].patient_id } : null;
+}
+
 export interface QueueEntry {
   visit: Visit;
   patient: { id: string; patientNo: number; name: string; ageYears: number | null; sex: string | null; phone: string | null };
@@ -97,16 +166,18 @@ export interface TodayCounts {
 
 export async function todayCounts(clinicId: string, tz: string): Promise<TodayCounts> {
   const day = todayIn(tz);
-  const byStatus = await db
-    .select({ status: visits.status, n: count() })
-    .from(visits)
-    .where(and(eq(visits.clinicId, clinicId), eq(visits.visitDate, day)))
-    .groupBy(visits.status);
+  const [byStatus, [fresh]] = await Promise.all([
+    db
+      .select({ status: visits.status, n: count() })
+      .from(visits)
+      .where(and(eq(visits.clinicId, clinicId), eq(visits.visitDate, day)))
+      .groupBy(visits.status),
+    db
+      .select({ n: count() })
+      .from(patients)
+      .where(and(eq(patients.clinicId, clinicId), sql`(${patients.createdAt} at time zone ${tz})::date = ${day}::date`)),
+  ]);
   const n = (s: VisitStatus) => byStatus.find((r) => r.status === s)?.n ?? 0;
-  const [fresh] = await db
-    .select({ n: count() })
-    .from(patients)
-    .where(and(eq(patients.clinicId, clinicId), sql`(${patients.createdAt} at time zone ${tz})::date = ${day}::date`));
   return {
     total: byStatus.reduce((a, r) => a + r.n, 0),
     waiting: n("waiting"),
