@@ -4,6 +4,7 @@
 import { Suspense } from "react";
 import { PrescriptionEditor } from "@/components/rx/prescription-editor";
 import { DeleteExample } from "@/components/training/delete-example";
+import { Learned } from "@/components/training/learned";
 import { Icon } from "@/components/ui/icons";
 import { LoadingPanel } from "@/components/ui/loading";
 import { Card, CardHeader, PageTitle } from "@/components/ui/ui";
@@ -28,6 +29,9 @@ export default function TrainingPage() {
           </Suspense>
         }
       />
+      <Suspense fallback={<LoadingPanel label="Loading what it has learned…" />}>
+        <Learned />
+      </Suspense>
     </div>
   );
 }

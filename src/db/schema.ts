@@ -129,6 +129,43 @@ export const aliases = pgTable(
   (t) => [uniqueIndex("aliases_clinic_kind_heard_uq").on(t.clinicId, t.kind, t.heardKey)],
 );
 
+// Word fixes: "when speech-to-text hears X, the doctor means Y" (e.g. "bede" -> "BD", "dollar" -> "Dolo").
+// Learned from the doctor's edits of the heard text: a suggestion first, active once kept (or seen 3 times).
+// Active fixes are applied to every dictation before it is read.
+export const speechFixStatusEnum = pgEnum("speech_fix_status", ["suggested", "active", "ignored"]);
+
+export const speechFixes = pgTable(
+  "speech_fixes",
+  {
+    id: id(),
+    clinicId: uuid("clinic_id").notNull().references(() => clinics.id),
+    heard: text("heard").notNull(), // lower case, single spaces
+    means: text("means").notNull(),
+    status: speechFixStatusEnum("status").notNull().default("suggested"),
+    seen: integer("seen").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("speech_fixes_clinic_heard_uq").on(t.clinicId, t.heard)],
+);
+
+// Medicine or test names the reader could not match, so the doctor can teach them on the Training page.
+// Teaching one (or correcting it in a prescription) turns it into an alias and removes it from here.
+export const heardMisses = pgTable(
+  "heard_misses",
+  {
+    id: id(),
+    clinicId: uuid("clinic_id").notNull().references(() => clinics.id),
+    kind: aliasKindEnum("kind").notNull(),
+    heardKey: text("heard_key").notNull(), // normalised the same way as searchKey
+    heard: text("heard").notNull(), // as heard, for display
+    seen: integer("seen").notNull().default(1),
+    ignored: boolean("ignored").notNull().default(false),
+    lastSeen: timestamp("last_seen", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("heard_misses_clinic_kind_key_uq").on(t.clinicId, t.kind, t.heardKey)],
+);
+
 export const prescriptions = pgTable(
   "prescriptions",
   {

@@ -7,12 +7,14 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { aliases, auditLog, clinics, doctors, drugs, labTests, patients, prescriptionItems, prescriptions, prescriptionTests, visits, vitals } from "@/db/schema";
+import { aliases, auditLog, clinics, doctors, drugs, heardMisses, labTests, patients, prescriptionItems, prescriptions, prescriptionTests, speechFixes, visits, vitals } from "@/db/schema";
 import { contrastWithWhite, isHex, LOGO_DATA_URL, MAX_LOGO_BYTES } from "@/lib/clinic/branding";
 import { forgetCurrentContext, getCurrentContext } from "@/lib/current-clinic";
 import { nextPatientNo } from "@/lib/numbering";
 import { ensureVisit, moveVisitTo, openVisit, queueVisit, seenWithoutRx, type VisitStatus } from "@/lib/visits";
 import { toSearchKey } from "@/lib/rx-parser/normalize";
+import { applyFixes, fixKey } from "@/lib/stt/fixes";
+import { forgetMisses } from "@/lib/stt/learning";
 import { type Option, saveDraftSchema } from "@/lib/rx/draft";
 import { VITALS, type VitalKey } from "@/lib/vitals/ranges";
 
@@ -235,6 +237,11 @@ export async function savePrescription(input: unknown): Promise<{ id: string } |
           set: { drugId: "drugId" in a ? a.drugId : null, testId: "testId" in a ? a.testId : null },
         });
     }
+    // Names now resolved to a medicine or test are no longer "could not match" on the Training page.
+    await forgetMisses(tx, clinic.id, [
+      ...rx.medicines.filter((m) => m.drugId && m.heard).map((m) => ({ kind: "drug" as const, heardKey: toSearchKey(m.heard) })),
+      ...rx.tests.filter((t) => t.testId && t.heard).map((t) => ({ kind: "test" as const, heardKey: toSearchKey(t.heard) })),
+    ]);
 
     await tx.insert(auditLog).values({
       clinicId: clinic.id,
@@ -478,4 +485,74 @@ export async function markSeen(visitId: string) {
 
 export async function backToQueue(visitId: string) {
   await moveVisit(visitId, "waiting");
+}
+
+// ---------- training: what the reader has learned ----------
+
+const idSchema = z.uuid();
+
+/** Teach a name it could not match: "when you hear this, it is that medicine (or test)". */
+export async function teachMiss(missId: string, optionId: string): Promise<{ error?: string }> {
+  if (!idSchema.safeParse(missId).success || !idSchema.safeParse(optionId).success) return { error: "Invalid request" };
+  const { clinic } = await getCurrentContext();
+  const [miss] = await db.select().from(heardMisses).where(and(eq(heardMisses.id, missId), eq(heardMisses.clinicId, clinic.id)));
+  if (!miss) return { error: "Already taught" };
+  const target = miss.kind === "drug" ? { drugId: optionId, testId: null } : { drugId: null, testId: optionId };
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(aliases)
+      .values({ clinicId: clinic.id, kind: miss.kind, heardKey: miss.heardKey, ...target })
+      .onConflictDoUpdate({ target: [aliases.clinicId, aliases.kind, aliases.heardKey], set: target });
+    await tx.delete(heardMisses).where(eq(heardMisses.id, miss.id));
+  });
+  revalidatePath("/training");
+  return {};
+}
+
+export async function ignoreMiss(missId: string) {
+  if (!idSchema.safeParse(missId).success) return;
+  const { clinic } = await getCurrentContext();
+  await db.update(heardMisses).set({ ignored: true }).where(and(eq(heardMisses.id, missId), eq(heardMisses.clinicId, clinic.id)));
+  revalidatePath("/training");
+}
+
+/** Keep (start using), ignore or remove a word fix. */
+export async function setFix(fixId: string, to: "active" | "ignored" | "remove") {
+  if (!idSchema.safeParse(fixId).success) return;
+  const { clinic } = await getCurrentContext();
+  const where = and(eq(speechFixes.id, fixId), eq(speechFixes.clinicId, clinic.id));
+  if (to === "remove") await db.delete(speechFixes).where(where);
+  else await db.update(speechFixes).set({ status: to, updatedAt: new Date() }).where(where);
+  revalidatePath("/training");
+}
+
+const fixSchema = z.object({
+  heard: z.string().trim().min(2, "Type what it hears").max(60),
+  means: z.string().trim().min(1, "Type what it should be").max(60),
+});
+
+export type FixState = { error?: string; saved?: boolean } | undefined;
+
+/** The doctor adds a fix by hand: "it hears 'bede', I mean 'BD'". */
+export async function addFix(_prev: FixState, form: FormData): Promise<FixState> {
+  const parsed = fixSchema.safeParse({ heard: form.get("heard"), means: form.get("means") });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const heard = fixKey(parsed.data.heard);
+  const means = parsed.data.means;
+  if (applyFixes(means, [{ heard, means }]) !== means) return { error: `"${means}" already contains "${heard}"` };
+  const { clinic } = await getCurrentContext();
+  await db
+    .insert(speechFixes)
+    .values({ clinicId: clinic.id, heard, means, status: "active" })
+    .onConflictDoUpdate({ target: [speechFixes.clinicId, speechFixes.heard], set: { means, status: "active", updatedAt: new Date() } });
+  revalidatePath("/training");
+  return { saved: true };
+}
+
+/** Forget a learned name (a wrong correction): the word is matched as usual again. */
+export async function forgetName(aliasId: string) {
+  if (!idSchema.safeParse(aliasId).success) return;
+  const { clinic } = await getCurrentContext();
+  await db.delete(aliases).where(and(eq(aliases.id, aliasId), eq(aliases.clinicId, clinic.id)));
+  revalidatePath("/training");
 }

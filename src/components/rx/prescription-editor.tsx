@@ -54,6 +54,9 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
   // What the last dictation's commands did ("Removed Dolo 650"), and the list before it, for Undo.
   const [notes, setNotes] = useState<string[]>([]);
   const [undoDraft, setUndoDraft] = useState<Draft | null>(null);
+  // The text as speech-to-text gave it (or as last re-read). A doctor's edit of it teaches word fixes,
+  // and each correction is counted once, however often "Read again" is pressed.
+  const heardRef = useRef("");
   const draftRef = useRef(draft);
   useEffect(() => {
     draftRef.current = draft;
@@ -89,6 +92,7 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
         if (!res.ok) throw new Error(data.error ?? "Could not read the recording");
         if (!data.transcript) throw new Error("No speech heard. Try again, a little closer to the mic.");
         setTranscript((t) => (t ? `${t}\n${data.transcript}` : data.transcript));
+        heardRef.current = heardRef.current ? `${heardRef.current}\n${data.transcript}` : data.transcript;
         applyDraft(data.draft);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Something went wrong");
@@ -120,10 +124,11 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
       const res = await fetch("/api/parse", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: transcript }),
+        body: JSON.stringify({ text: transcript, heard: heardRef.current || undefined }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not read the text");
+      if (heardRef.current) heardRef.current = transcript;
       applyDraft(data.draft, true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
@@ -202,6 +207,7 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
       warnings: [],
     });
     setTranscript("");
+    heardRef.current = "";
     setNotes([]);
     setUndoDraft(null);
   }
@@ -217,6 +223,7 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
     setUndoDraft(null);
     setDraft(emptyDraft());
     setTranscript("");
+    heardRef.current = "";
     setError(null);
   }
 

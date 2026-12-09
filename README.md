@@ -90,7 +90,14 @@ Every confirmed prescription and every Training example teaches it, with no AI m
 
 - **Names**: a corrected name ("2 Z NS" -> A to Z NS) is remembered per clinic (`aliases`).
 - **Usual dose**: a medicine said without dose / days / food gets the doctor's usual ones once he has used them at least twice the same way (`habits.ts`). The row is marked "usual".
-- **Hearing**: his most-used medicine names are sent to Deepgram as hints.
+- **Hearing**: up to 88 names are sent to Deepgram as hints (keyterms): the medicines and tests used in the last
+  120 days, names misheard before ranked higher, and a quarter of the slots kept for tests (`vocabulary()` in `catalogue.ts`).
+- **Word fixes**: when the doctor corrects the heard text and presses Read again, small word replacements
+  ("bede" -> "BD") are suggested; kept on the Training page, or by themselves after the same correction 3 times, they
+  are applied to every dictation (`speech_fixes`, `src/lib/stt/`). Changes of dose, days, food timing or one catalogue
+  medicine for another are never learned as fixes.
+- **Could not understand**: names that matched nothing are counted (`heard_misses`) and listed on the Training page,
+  where one click teaches them; correcting them in a prescription clears them too. Wrong learnings can be forgotten there.
 - **Wording**: new ways of saying things need a parser rule. The Training page re-reads every saved example and lists the ones still read wrong; those sentences are the to-do list for `parse.ts`, and each fix is checked against all the others.
 
 ## One engine, many hospitals

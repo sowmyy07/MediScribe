@@ -4,13 +4,17 @@ import { matchDrug, matchTest, splitTestPhrase } from "@/lib/rx-parser/matcher";
 import { parsePrescription } from "@/lib/rx-parser/parse";
 import type { DosePattern } from "@/lib/rx-parser/types";
 import { type Draft, type DraftAction, type DraftMedicine, type DraftTest, newKey } from "./draft";
+import { applyFixes, type WordFix } from "@/lib/stt/fixes";
+import { activeFixes } from "@/lib/stt/learning";
 import { usualFor } from "./habits";
 
 const str = (v: number | undefined) => (v === undefined || v === 0 ? "" : String(v));
 const doseStr = (d: DosePattern | undefined, slot: keyof DosePattern) => (d ? str(d[slot]) : "");
 
-export async function buildDraft(clinicId: string, text: string): Promise<Draft> {
-  const parsed = parsePrescription(text);
+/** fixes: the hospital's word fixes, when the caller already has them (the evaluation reads many texts). */
+export async function buildDraft(clinicId: string, text: string, fixes?: WordFix[]): Promise<Draft> {
+  // Words speech-to-text keeps mishearing are corrected first ("bede" -> "BD").
+  const parsed = parsePrescription(applyFixes(text, fixes ?? (await activeFixes(clinicId))));
 
   const medicines = await Promise.all(
     parsed.medicines.map(async (m): Promise<DraftMedicine> => {

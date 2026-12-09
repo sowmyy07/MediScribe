@@ -5,6 +5,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
 import { drugs, prescriptionItems, prescriptions, prescriptionTests } from "@/db/schema";
 import { applyDictation } from "./apply";
+import { activeFixes } from "@/lib/stt/learning";
 import { buildDraft } from "./build-draft";
 import { type Comparison, compareDraft, type Expected, type Field } from "./compare";
 
@@ -63,10 +64,10 @@ export async function examples(clinicId: string, limit: number) {
 }
 
 export async function evaluateExamples(clinicId: string, limit = 300): Promise<Evaluation> {
-  const list = await examples(clinicId, limit);
+  const [list, fixes] = await Promise.all([examples(clinicId, limit), activeFixes(clinicId)]);
   const results: ExampleResult[] = [];
   for (const ex of list) {
-    const got = applyDictation(empty(), await buildDraft(clinicId, ex.transcript)).draft;
+    const got = applyDictation(empty(), await buildDraft(clinicId, ex.transcript, fixes)).draft;
     results.push({ id: ex.id, transcript: ex.transcript, createdAt: ex.createdAt, ...compareDraft(got, ex.expected) });
   }
   const score = Object.fromEntries(

@@ -32,15 +32,33 @@ export async function searchTests(clinicId: string, q: string): Promise<Option[]
  * Words to bias speech-to-text towards: this clinic's most-prescribed drugs first,
  * then the rest of the catalogue, then test codes.
  */
+/**
+ * Names to prompt speech-to-text with (Deepgram "keyterms"), best first. A name ranks higher when the
+ * doctor used it in the last 120 days, and higher still when it was misheard before (it has aliases).
+ * Tests get their own share, so a large pharmacy list never pushes them out.
+ */
 export async function vocabulary(clinicId: string, limit: number): Promise<string[]> {
+  const testShare = Math.round(limit * 0.25);
   const res = await db.execute<{ name: string }>(sql`
-    (select d.brand_name as name, count(pi.id) as uses, 0 as kind
-       from drugs d left join prescription_items pi on pi.drug_id = d.id and pi.clinic_id = ${clinicId}
-      where d.clinic_id is null or d.clinic_id = ${clinicId}
-      group by d.id)
-    union all
-    (select code, 0, 1 from lab_tests where clinic_id is null or clinic_id = ${clinicId})
-    order by kind, uses desc, name
-    limit ${limit}`);
+    with d as (
+      select d.brand_name as name,
+        (select count(*) from prescription_items pi join prescriptions p on p.id = pi.prescription_id
+          where pi.drug_id = d.id and pi.clinic_id = ${clinicId} and p.created_at > now() - interval '120 days')
+        + 3 * (select count(*) from aliases a where a.drug_id = d.id and a.clinic_id = ${clinicId}) as score
+      from drugs d where d.clinic_id is null or d.clinic_id = ${clinicId}
+    ),
+    t as (
+      select t.code as name,
+        (select count(*) from prescription_tests pt join prescriptions p on p.id = pt.prescription_id
+          where pt.test_id = t.id and pt.clinic_id = ${clinicId} and p.created_at > now() - interval '120 days')
+        + 3 * (select count(*) from aliases a where a.test_id = t.id and a.clinic_id = ${clinicId}) as score
+      from lab_tests t where t.clinic_id is null or t.clinic_id = ${clinicId}
+    ),
+    picked as (
+      (select name, score, 1 as kind from t order by score desc, name limit ${testShare})
+      union all
+      (select name, score, 0 as kind from d order by score desc, name limit ${limit})
+    )
+    select name from picked order by kind desc, score desc, name limit ${limit}`);
   return res.rows.map((r) => r.name);
 }

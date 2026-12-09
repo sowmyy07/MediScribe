@@ -85,6 +85,13 @@
       "when": 1796736590617,
       "tag": "0011_rename_live_channel",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796814822862,
+      "tag": "0012_speech_learning",
+      "breakpoints": true
     }
   ]
 }
