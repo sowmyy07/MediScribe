@@ -1,7 +1,7 @@
 "use client";
 // Vitals entry, built for quick typing at the front desk: big boxes, units shown, BMI and
 // out-of-range warnings as you type. Saving puts the patient on the doctor's waiting list.
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveVitals, type VitalsState } from "@/app/actions";
 import { Icon } from "@/components/ui/icons";

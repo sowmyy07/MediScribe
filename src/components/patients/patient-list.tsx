@@ -1,6 +1,6 @@
 // Recent patients, or search results for ?q=. base decides where a click goes: the prescription
 // (doctor) or the vitals form (nurse).
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Icon } from "@/components/ui/icons";
 import { PatientIdBadge } from "@/components/ui/badges";
 import { Avatar } from "@/components/ui/ui";

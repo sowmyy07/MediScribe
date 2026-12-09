@@ -1,6 +1,6 @@
 "use client";
 // Sidebar links with the current page highlighted.
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "@/components/ui/icons";
 

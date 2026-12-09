@@ -1,6 +1,6 @@
 // Today's queue for the doctor (call in, no-show) and the front desk (add/edit vitals, no-show).
 // Sections: with the doctor, waiting (token order), seen, no-show. Updates live.
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { backToQueue, callIn, markNoShow } from "@/app/actions";
 import { PatientIdBadge, TokenBadge } from "@/components/ui/badges";
 import { Icon } from "@/components/ui/icons";

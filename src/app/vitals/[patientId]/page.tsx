@@ -1,5 +1,5 @@
 // The vitals form for one patient. Opens today's waiting vitals for correction if there are any.
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Icon } from "@/components/ui/icons";

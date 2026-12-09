@@ -1,5 +1,5 @@
 // Patient screen: who the patient is, their previous visits, and the new prescription.
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PrescriptionEditor } from "@/components/rx/prescription-editor";

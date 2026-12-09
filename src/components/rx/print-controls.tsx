@@ -1,6 +1,6 @@
 "use client";
 // Print button, plus the blank space kept for a pre-printed letterpad's own header (top) and footer (bottom).
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useState, useTransition } from "react";
 import { updateLetterpadMargin } from "@/app/actions";
 import { Icon } from "@/components/ui/icons";
