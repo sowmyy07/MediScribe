@@ -10,7 +10,7 @@ import { aliases, auditLog, clinics, doctors, drugs, labTests, patients, prescri
 import { contrastWithWhite, isHex, LOGO_DATA_URL, MAX_LOGO_BYTES } from "@/lib/clinic/branding";
 import { getCurrentContext } from "@/lib/current-clinic";
 import { nextPatientNo } from "@/lib/numbering";
-import { ensureVisit, type VisitStatus } from "@/lib/visits";
+import { ensureVisit, openVisit, seenWithoutRx, type VisitStatus } from "@/lib/visits";
 import { toSearchKey } from "@/lib/rx-parser/normalize";
 import { type Option, saveDraftSchema } from "@/lib/rx/draft";
 import { VITALS, type VitalKey } from "@/lib/vitals/ranges";
@@ -205,10 +205,13 @@ export async function savePrescription(input: unknown): Promise<{ id: string } |
     // Close today's visit for this patient (or record one if they went straight in): it leaves the queue,
     // and its vitals now belong to this prescription.
     if (patientId) {
-      const { visit } = await ensureVisit(tx, clinic.id, patientId, clinic.timezone);
+      const visit =
+        (await openVisit(clinic.id, patientId, clinic.timezone, tx)) ??
+        (await seenWithoutRx(tx, clinic.id, patientId, clinic.timezone)) ??
+        (await ensureVisit(tx, clinic.id, patientId, clinic.timezone)).visit;
       await tx
         .update(visits)
-        .set({ status: "done", prescriptionId: row.id, completedAt: new Date(), calledAt: visit.calledAt ?? new Date() })
+        .set({ status: "done", prescriptionId: row.id, completedAt: visit.completedAt ?? new Date(), calledAt: visit.calledAt ?? new Date() })
         .where(eq(visits.id, visit.id));
       await tx.update(vitals).set({ prescriptionId: row.id }).where(eq(vitals.visitId, visit.id));
     }
@@ -458,8 +461,8 @@ export async function addToQueue(form: FormData) {
 
 // Which moves are allowed: a finished visit is never reopened by mistake.
 const MOVES: Record<VisitStatus, VisitStatus[]> = {
-  waiting: ["with_doctor", "no_show"],
-  with_doctor: ["waiting", "no_show"],
+  waiting: ["with_doctor", "no_show", "done"],
+  with_doctor: ["waiting", "no_show", "done"],
   no_show: ["waiting"],
   done: [],
 };
@@ -475,7 +478,7 @@ async function moveVisit(visitId: string, to: VisitStatus) {
     .set({
       status: to,
       calledAt: to === "with_doctor" ? now : to === "waiting" ? null : visit.calledAt,
-      completedAt: to === "no_show" ? now : null,
+      completedAt: to === "no_show" || to === "done" ? now : null,
     })
     .where(eq(visits.id, visit.id));
   await db.insert(auditLog).values({ clinicId: clinic.id, actorDoctorId: doctor.id, entity: "visit", entityId: visit.id, action: to, changes: { from: visit.status } });
@@ -492,6 +495,11 @@ export async function callIn(visitId: string) {
 
 export async function markNoShow(visitId: string) {
   await moveVisit(visitId, "no_show");
+}
+
+/** Doctor marks the patient as seen (with or without a prescription). */
+export async function markSeen(visitId: string) {
+  await moveVisit(visitId, "done");
 }
 
 export async function backToQueue(visitId: string) {

@@ -35,6 +35,25 @@ export async function latestVisitToday(clinicId: string, patientId: string, tz: 
   return v ?? null;
 }
 
+/** Today's visit the doctor marked as seen before writing the prescription (so a later prescription joins it). */
+export async function seenWithoutRx(tx: Tx, clinicId: string, patientId: string, tz: string): Promise<Visit | null> {
+  const [v] = await tx
+    .select()
+    .from(visits)
+    .where(
+      and(
+        eq(visits.clinicId, clinicId),
+        eq(visits.patientId, patientId),
+        eq(visits.visitDate, todayIn(tz)),
+        eq(visits.status, "done"),
+        sql`${visits.prescriptionId} is null`,
+      ),
+    )
+    .orderBy(desc(visits.tokenNo))
+    .limit(1);
+  return v ?? null;
+}
+
 /** The open visit, or a new one with the next token. Call inside a transaction. */
 export async function ensureVisit(tx: Tx, clinicId: string, patientId: string, tz: string): Promise<{ visit: Visit; created: boolean }> {
   const open = await openVisit(clinicId, patientId, tz, tx);

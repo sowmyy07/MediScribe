@@ -8,7 +8,7 @@ import { PageLoading } from "@/components/ui/loading";
 import { PatientIdBadge, TokenBadge } from "@/components/ui/badges";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Avatar, btnPrimary, btnSecondary, Card } from "@/components/ui/ui";
-import { backToQueue, callIn, markNoShow } from "@/app/actions";
+import { backToQueue, callIn, markNoShow, markSeen } from "@/app/actions";
 import { patientCode, patientPrefix } from "@/lib/clinic/branding";
 import { VitalsChips } from "@/components/vitals/vitals-chips";
 import { getCurrentContext } from "@/lib/current-clinic";
@@ -34,7 +34,7 @@ async function PatientScreen({ params }: { params: PageProps<"/patients/[id]">["
   const [history, today] = await Promise.all([patientHistory(clinic.id, patient.id), latestVisitToday(clinic.id, patient.id, clinic.timezone)]);
   const open = today && (today.status === "waiting" || today.status === "with_doctor") ? today : null;
   const [vitals, seen] = await Promise.all([
-    open ? vitalsForVisit(open.id) : null,
+    today && today.status !== "no_show" ? vitalsForVisit(today.id) : null,
     visitHistory(clinic.id, patient.id, today?.status === "done" ? today.prescriptionId : null),
   ]);
   const time = vitals?.createdAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: clinic.timezone });
@@ -60,7 +60,11 @@ async function PatientScreen({ params }: { params: PageProps<"/patients/[id]">["
         </div>
         {today && (
           <div className="flex flex-wrap items-center gap-2">
-            <StatusChip status={today.status} />
+            {today.status === "done" ? (
+              <SeenTick at={today.completedAt?.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: clinic.timezone })} />
+            ) : (
+              <StatusChip status={today.status} />
+            )}
             {today.status === "waiting" && (
               <form action={callIn.bind(null, today.id)}>
                 <SubmitButton className={`${btnPrimary} px-3 py-1.5 text-xs`}>Call in</SubmitButton>
@@ -74,6 +78,19 @@ async function PatientScreen({ params }: { params: PageProps<"/patients/[id]">["
             {open && (
               <form action={markNoShow.bind(null, today.id)}>
                 <SubmitButton className={`${btnSecondary} py-1.5 text-xs`}>No-show</SubmitButton>
+              </form>
+            )}
+            {open && (
+              <form action={markSeen.bind(null, today.id)}>
+                <SubmitButton
+                  pendingText="Marking…"
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-70"
+                >
+                  <span className="flex size-5 items-center justify-center rounded-full bg-white text-emerald-600">
+                    <Icon name="check" className="size-3.5" />
+                  </span>
+                  Mark as seen
+                </SubmitButton>
               </form>
             )}
           </div>
@@ -108,9 +125,12 @@ async function PatientScreen({ params }: { params: PageProps<"/patients/[id]">["
         ) : (
           <p className="min-w-0 flex-1 text-sm text-slate-500">Not taken today.</p>
         )}
-        <Link href={`/vitals/${patient.id}?back=patient`} className={`${btnSecondary} py-1.5`}>
-          <Icon name={vitals ? "edit" : "plus"} /> {vitals ? "Edit" : "Add vitals"}
-        </Link>
+        {/* A completed visit's vitals stay as they were */}
+        {today?.status !== "done" && (
+          <Link href={`/vitals/${patient.id}?back=patient`} className={`${btnSecondary} py-1.5`}>
+            <Icon name={vitals ? "edit" : "plus"} /> {vitals ? "Edit" : "Add vitals"}
+          </Link>
+        )}
       </Card>
 
       <PrescriptionEditor patientId={patient.id} history={history} />
@@ -148,6 +168,21 @@ const STATUS: Record<VisitStatus, [string, string]> = {
   done: ["Seen today", "bg-emerald-50 text-emerald-800 ring-emerald-200"],
   no_show: ["No-show", "bg-slate-100 text-slate-600 ring-slate-200"],
 };
+
+/** Big green tick once the visit is complete: hard to miss. */
+function SeenTick({ at }: { at?: string }) {
+  return (
+    <span className="inline-flex items-center gap-2.5 rounded-xl bg-emerald-600 py-1.5 pr-4 pl-1.5 text-white shadow-sm">
+      <span className="flex size-8 items-center justify-center rounded-full bg-white text-emerald-600">
+        <Icon name="check" className="size-5" />
+      </span>
+      <span className="leading-tight">
+        <b className="block text-sm">Visit completed</b>
+        {at && <span className="text-xs text-emerald-100">Seen at {at}</span>}
+      </span>
+    </span>
+  );
+}
 
 function StatusChip({ status }: { status: VisitStatus }) {
   const [label, cls] = STATUS[status];
