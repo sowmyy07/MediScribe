@@ -1,0 +1,24 @@
+# Keeps the free Render server from sleeping (it sleeps after 15 minutes without visits).
+# Every 10 minutes: the health check, which wakes the server only.
+# Once a day: the home page, which also reads the database so the free Supabase project never pauses.
+# GitHub may start scheduled runs a few minutes late; that is fine here.
+name: Keep site awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE: https://mediscribe-1ogn.onrender.com
+    steps:
+      - name: Ping health check
+        run: curl -fsS --retry 3 --retry-delay 10 --max-time 90 -o /dev/null -w "health %{http_code} in %{time_total}s\n" "$SITE/api/health"
+      - name: Open home page (daily, keeps the database active)
+        if: github.event.schedule == '30 2 * * *' || github.event_name == 'workflow_dispatch'
+        run: curl -fsS --retry 3 --retry-delay 10 --max-time 90 -o /dev/null -w "home %{http_code} in %{time_total}s\n" "$SITE/"
