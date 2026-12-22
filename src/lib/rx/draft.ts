@@ -49,6 +49,8 @@ export interface Draft {
   reviewAfterDays: string;
   warnings: string[];
   actions?: DraftAction[];
+  clinicalNotes?: string; // the doctor's notes on the patient's current condition (complaints, findings, advice)
+  readBy?: "ai" | "rules"; // which reader filled this dictation
 }
 
 export const FREQUENCIES = ["SOS", "STAT", "QID", "WEEKLY"] as const;
@@ -104,6 +106,7 @@ export const saveDraftSchema = z.object({
   medicines: z.array(saveMedicineSchema).max(30),
   tests: z.array(saveTestSchema).max(30),
   reviewAfterDays: optionalInt,
+  clinicalNotes: z.string().trim().max(2000).default(""),
 });
 
 let counter = 0;

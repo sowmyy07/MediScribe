@@ -123,6 +123,11 @@ async function PrintScreen({ params }: { params: PageProps<"/prescriptions/[id]/
               <span className={LABEL}>C/o </span> {vitals.notes}
             </p>
           )}
+          {rx.notes && (
+            <p className="border-t border-slate-200 px-[4mm] py-[2mm] whitespace-pre-line">
+              <span className={LABEL}>Notes </span> {rx.notes}
+            </p>
+          )}
         </section>
 
         {items.length > 0 && (

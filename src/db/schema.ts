@@ -28,6 +28,11 @@ export const testCategoryEnum = pgEnum("test_category", ["blood", "urine", "scan
 // blank), or on plain paper with the header (logo, name, address, doctor) printed by us.
 export const letterpadModeEnum = pgEnum("letterpad_mode", ["preprinted", "plain"]);
 
+// What the hospital pays for: "voice" (dictation + AI reader) or "token" (queue, vitals, typed prescriptions).
+export const billingPlanEnum = pgEnum("billing_plan", ["voice", "token"]);
+// What happens when a hospital's monthly budget is used up.
+export const budgetActionEnum = pgEnum("budget_action", ["keep", "pause_ai", "pause_all"]);
+
 // One row per hospital / clinic (the tenant). Everything a hospital can make its own lives here;
 // the engine (parser, matcher, screens) is the same for all.
 export const clinics = pgTable("clinics", {
@@ -47,6 +52,12 @@ export const clinics = pgTable("clinics", {
   letterpadBottomMarginMm: integer("letterpad_bottom_margin_mm").notNull().default(25),
   rxFooter: text("rx_footer"), // printed at the bottom, e.g. "Emergency: 98400 00000"
   patientIdPrefix: text("patient_id_prefix"), // "SC" -> SC-0042; empty = the hospital's initials
+  // Billing (see src/lib/billing). Set by the super admin, except the budget, which the hospital admin sets.
+  plan: billingPlanEnum("plan").notNull().default("voice"),
+  serviceFeeInr: integer("service_fee_inr").notNull().default(2000), // per doctor per month
+  budgetInr: integer("budget_inr"), // monthly total incl. the service fee; null = no budget
+  budgetAlertPct: integer("budget_alert_pct").notNull().default(80),
+  budgetAction: budgetActionEnum("budget_action").notNull().default("keep"),
   createdAt: createdAt(),
 });
 
@@ -292,4 +303,92 @@ export const auditLog = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("audit_entity_idx").on(t.entity, t.entityId)],
+);
+
+// ---------- billing ----------
+
+export const usageServiceEnum = pgEnum("usage_service", ["voice", "ai"]);
+
+// One row per paid call: a recording sent to speech-to-text, or one AI read of a dictation.
+// Cost (what we pay the provider) and charge (what the hospital pays) are worked out when the call
+// happens, with the rates of that moment, so a later rate change never rewrites an old bill.
+export const usageEvents = pgTable(
+  "usage_events",
+  {
+    id: id(),
+    clinicId: uuid("clinic_id").notNull().references(() => clinics.id),
+    service: usageServiceEnum("service").notNull(),
+    seconds: numeric("seconds", { precision: 10, scale: 2 }).notNull().default("0"), // voice
+    tokensIn: integer("tokens_in").notNull().default(0), // ai: dictation and instructions
+    tokensCacheRead: integer("tokens_cache_read").notNull().default(0), // ai: medicine list read from cache
+    tokensCacheWrite: integer("tokens_cache_write").notNull().default(0), // ai: medicine list written to cache
+    tokensOut: integer("tokens_out").notNull().default(0), // ai: the filled prescription (and thinking)
+    model: text("model"),
+    costInr: numeric("cost_inr", { precision: 12, scale: 4 }).notNull(),
+    chargeInr: numeric("charge_inr", { precision: 12, scale: 4 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("usage_events_clinic_time_idx").on(t.clinicId, t.createdAt)],
+);
+
+// The super admin's settings: provider prices (in dollars), the dollar rate, the markup on usage,
+// and the details printed on invoices. Always a single row with id 1.
+export const billingSettings = pgTable("billing_settings", {
+  id: integer("id").primaryKey().default(1),
+  usdInr: numeric("usd_inr", { precision: 8, scale: 2 }).notNull().default("88"),
+  markupPct: numeric("markup_pct", { precision: 5, scale: 2 }).notNull().default("10"),
+  voicePerMinUsd: numeric("voice_per_min_usd", { precision: 10, scale: 6 }).notNull().default("0.0098"),
+  aiInPerMUsd: numeric("ai_in_per_m_usd", { precision: 10, scale: 4 }).notNull().default("4"),
+  aiCacheReadPerMUsd: numeric("ai_cache_read_per_m_usd", { precision: 10, scale: 4 }).notNull().default("0.2"),
+  aiCacheWritePerMUsd: numeric("ai_cache_write_per_m_usd", { precision: 10, scale: 4 }).notNull().default("5"),
+  aiOutPerMUsd: numeric("ai_out_per_m_usd", { precision: 10, scale: 4 }).notNull().default("20"),
+  sellerName: text("seller_name"),
+  sellerAddress: text("seller_address"),
+  sellerPhone: text("seller_phone"),
+  sellerEmail: text("seller_email"),
+  sellerGstin: text("seller_gstin"),
+  sellerUpi: text("seller_upi"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Monthly running costs only the super admin sees: hosting, database, domain...
+export const platformCosts = pgTable("platform_costs", {
+  id: id(),
+  name: text("name").notNull(),
+  monthlyInr: numeric("monthly_inr", { precision: 10, scale: 2 }).notNull(),
+  createdAt: createdAt(),
+});
+
+// The provider's own monthly total, typed in by the super admin, to check against what the app recorded.
+export const providerChecks = pgTable(
+  "provider_checks",
+  {
+    id: id(),
+    month: date("month").notNull(), // first day of the month
+    provider: text("provider").notNull(), // "deepgram" | "anthropic"
+    consoleUsd: numeric("console_usd", { precision: 10, scale: 2 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("provider_checks_month_provider_uq").on(t.month, t.provider)],
+);
+
+// A month's bill, frozen when the super admin issues it. Paid is marked by hand.
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: id(),
+    clinicId: uuid("clinic_id").notNull().references(() => clinics.id),
+    month: date("month").notNull(), // first day of the month
+    number: text("number").notNull(),
+    voiceMinutes: numeric("voice_minutes", { precision: 10, scale: 2 }).notNull(),
+    voiceInr: numeric("voice_inr", { precision: 12, scale: 2 }).notNull(),
+    aiReads: integer("ai_reads").notNull(),
+    aiInr: numeric("ai_inr", { precision: 12, scale: 2 }).notNull(),
+    doctors: integer("doctors").notNull(),
+    feePerDoctorInr: integer("fee_per_doctor_inr").notNull(),
+    totalInr: numeric("total_inr", { precision: 12, scale: 2 }).notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("invoices_clinic_month_uq").on(t.clinicId, t.month), uniqueIndex("invoices_number_uq").on(t.number)],
 );

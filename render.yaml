@@ -22,5 +22,9 @@ services:
         sync: false
       - key: DEEPGRAM_API_KEY
         sync: false
+      - key: ANTHROPIC_API_KEY # AI reader; leave empty to use only the rule-based parser
+        sync: false
+      - key: OWNER_KEY # super admin area at /owner/enter; leave empty to turn it off
+        sync: false
       - key: DB_POOL_MAX # free database plans allow few connections
         value: "5"

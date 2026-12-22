@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getCurrentContext } from "@/lib/current-clinic";
 import { buildDraft } from "@/lib/rx/build-draft";
 import { learnFromEdit, recordMisses } from "@/lib/stt/learning";
+import { usageGate } from "@/lib/billing/usage";
 
 const body = z.object({ text: z.string().max(10000), heard: z.string().max(10000).optional() });
 
@@ -15,7 +16,9 @@ export async function POST(request: Request) {
   const { text, heard } = parsed.data;
   // Learn first, so a fix seen for the third time already helps this reading.
   if (heard && heard.trim() !== text.trim()) await learnFromEdit(clinic.id, heard, text);
-  const draft = await buildDraft(clinic.id, text);
+  // The AI reader is off for the token plan or when the hospital's budget pauses it.
+  const { ai } = await usageGate(clinic);
+  const draft = await buildDraft(clinic.id, text, undefined, { ai });
   after(() => recordMisses(clinic.id, draft));
   return Response.json({ draft });
 }

@@ -9,7 +9,8 @@ const MAX_KEYTERMS = 100;
 // Dose words the doctor says that a general model may mishear.
 export const DOSE_KEYTERMS = ["SOS", "BD", "TDS", "OD", "HS", "STAT", "after food", "before food", "empty stomach", "review after", "follow-up after", "five days"];
 
-export async function transcribe(audio: ArrayBuffer, mimeType: string, keyterms: string[]): Promise<string> {
+/** The words heard, and the recording's length in seconds (what Deepgram bills). */
+export async function transcribe(audio: ArrayBuffer, mimeType: string, keyterms: string[]): Promise<{ text: string; seconds: number }> {
   const key = process.env.DEEPGRAM_API_KEY;
   if (!key) throw new Error("DEEPGRAM_API_KEY is not set in .env");
 
@@ -25,5 +26,5 @@ export async function transcribe(audio: ArrayBuffer, mimeType: string, keyterms:
     throw new Error(`Speech-to-text failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
   }
   const data = await res.json();
-  return data?.results?.channels?.[0]?.alternatives?.[0]?.transcript ?? "";
+  return { text: data?.results?.channels?.[0]?.alternatives?.[0]?.transcript ?? "", seconds: Number(data?.metadata?.duration) || 0 };
 }

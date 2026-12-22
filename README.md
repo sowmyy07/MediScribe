@@ -54,6 +54,8 @@ removed, so real patients are safe. Running `npm run demo` again replaces the de
 | `src/app/api/transcribe` | Audio -> Deepgram -> parsed draft (key stays on the server) |
 | `src/app/api/parse`, `src/app/api/catalogue` | Typed text -> draft; search box for the picker |
 | `src/lib/stt/deepgram.ts` | The only file that knows the speech-to-text provider |
+| `src/lib/ai/read-prescription.ts` | The AI reader (Claude): dictation -> medicines, tests, review, doctor's notes; the only file that calls Claude |
+| `src/lib/ai/prescription-schema.ts` | The AI reader's answer format and how it becomes the parser's result |
 | `src/app/settings/page.tsx`, `src/components/settings/*` | Hospital settings: name, logo, colour, doctor, letterpad or plain paper, footer, time zone |
 | `src/lib/current-clinic.ts` | The one place that decides which hospital a request belongs to (`CLINIC_ID`) |
 | `render.yaml`, `docs/deploy.md` | Free demo hosting (Render app + Supabase database) |
@@ -65,6 +67,11 @@ removed, so real patients are safe. Running `npm run demo` again replaces the de
 | `src/lib/rx/habits.ts`, `evaluate.ts`, `compare.ts` | Usual dose per drug; re-read and score all examples |
 | `src/lib/rx/apply.ts` | Applies a dictation to the on-screen list: continue same, update, remove |
 | `src/components/rx/*` | Recorder, picker, confirm screen, print controls |
+| `src/lib/billing/money.ts` | Billing arithmetic: rates -> cost and charge, billing months (Indian time), estimates |
+| `src/lib/billing/usage.ts` | Records each paid call (voice seconds, AI tokens); monthly totals, bill, budget gate |
+| `src/lib/billing/owner.ts` | Super admin area: `OWNER_KEY` entry, every hospital's cost and profit, reconciliation |
+| `src/app/usage/*` | Hospital admin: Usage & bill, invoice, Budget & alerts |
+| `src/app/owner/*` | Super admin: all hospitals, platform costs, rates, provider check, issue invoices |
 
 ## Safety rules
 
@@ -72,8 +79,21 @@ removed, so real patients are safe. Running `npm run demo` again replaces the de
 - Not-found and low-confidence names are never auto-selected; the doctor picks or adds them.
 - A heard strength that differs from the match (Thyronorm 25 vs 50), or no strength when several exist, is "check", never auto-selected.
 - Every confirm is in `audit_log`; corrections are learned per clinic in `aliases`.
+- The AI reader only fills the confirm screen. Its names go through the same catalogue matcher, so it can never select a medicine that is not on the list, and the doctor checks every row and the notes before Confirm.
 
 ## How a dictation is read
+
+**AI reader first (when `ANTHROPIC_API_KEY` is set).** Every dictation (spoken or typed) is sent to Claude
+(`AI_MODEL`, default `claude-opus-5-5`, low effort) with the clinic's medicine and test list. It returns the rows in a fixed
+format: medicines with dose, frequency, food, days or "continue", quantity and form; tests; review days; repeat and remove
+commands; and the **doctor's notes** on the patient's current condition (complaints, findings, impression, advice), only
+from what was said. Only the dictated text and the catalogue are sent, never the patient's name, phone or ID. The
+catalogue part of the prompt is cached between calls. If there is no key, or the call fails, times out (20 s) or is
+declined, the rule-based parser below reads it instead, so the app never stops. Either way the names then go through
+the same matcher, usual-dose filling and confirm screen; the screen shows "Read by AI" when the AI read it. The Training
+page's scoring always uses the rule-based parser (no AI cost).
+
+**Rule-based parser (fallback, and the Training page):**
 
 1. Normalise (`normalize.ts`): lowercase, number words to digits ("one zero one" -> "1 0 1").
 2. Take out the review phrase ("review after 5 days").
@@ -128,6 +148,23 @@ A **visit** (`visits`) is one patient's day: token, status and times. Vitals are
 - **Patient ID**: a permanent number per hospital (`patients.patient_no`), shown as `PREFIX-0042`. The prefix is set in Settings (empty = the hospital's initials). Search accepts the ID (`SC-0042`, `42`, `#42`), phone or name.
 - **Token**: the day's queue number (`visits.token_no` for `visits.visit_date`), given when the patient joins the queue. It starts at 1 each day and shows large in the queue and on the patient screen.
 - Both are handed out in `src/lib/numbering.ts` under a per-hospital lock, with unique indexes as a second guard.
+
+## Usage and billing
+
+Every paid call is recorded in `usage_events` as it happens: one row per recording (seconds, from
+Deepgram) and one per AI read (input, cache and output tokens, from Claude's answer). Each row stores
+what it cost us and what the hospital pays (cost + markup), priced with the rates of that moment, so a
+rate change never rewrites an old bill.
+
+- **Hospital admin** (`/usage`): the month's voice minutes, AI reads and tokens, the bill with the
+  service fee (per doctor), an estimate for the month, the invoice, and a budget. When the budget is
+  used up the hospital chooses: keep going, pause the AI reader (the rule-based parser takes over), or
+  pause voice too (doctors type). Our costs and hosting are never shown here.
+- **Super admin** (`/owner`, entered with `OWNER_KEY`): every hospital's bill, our provider cost and
+  profit, platform costs (hosting, database...), provider prices, dollar rate and markup, the monthly
+  check against the Deepgram and Anthropic consoles, issuing invoices and marking them paid.
+- The token plan (`clinics.plan = token`) has no voice or AI reader.
+- Until logins arrive, `/usage` is open to anyone using the app, like every other page.
 
 ## Live updates
 

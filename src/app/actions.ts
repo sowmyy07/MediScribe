@@ -172,6 +172,7 @@ export async function savePrescription(input: unknown): Promise<{ id: string } |
         transcript: rx.transcript || null,
         reviewDate: rx.reviewAfterDays && !isExample ? dateAfter(rx.reviewAfterDays, clinic.timezone) : null,
         reviewAfterDays: rx.reviewAfterDays,
+        notes: rx.clinicalNotes || null,
         confirmedAt: new Date(),
       })
       .returning({ id: prescriptions.id });
@@ -249,7 +250,7 @@ export async function savePrescription(input: unknown): Promise<{ id: string } |
       entity: "prescription",
       entityId: row.id,
       action: isExample ? "example" : "confirm",
-      changes: { medicines: rx.medicines, tests: rx.tests, reviewAfterDays: rx.reviewAfterDays, learned: learned.length },
+      changes: { medicines: rx.medicines, tests: rx.tests, reviewAfterDays: rx.reviewAfterDays, notes: rx.clinicalNotes, learned: learned.length },
     });
     return row.id;
   });

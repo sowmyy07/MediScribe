@@ -9,6 +9,7 @@ const LINKS: { href: string; label: string; icon: IconName }[] = [
   { href: "/vitals", label: "Front desk", icon: "activity" },
   { href: "/training", label: "Training", icon: "spark" },
   { href: "/settings", label: "Settings", icon: "settings" },
+  { href: "/usage", label: "Usage & bill", icon: "receipt" },
 ];
 
 export function NavLinks() {

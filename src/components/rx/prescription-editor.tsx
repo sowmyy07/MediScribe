@@ -28,7 +28,7 @@ import { useRecorder } from "./use-recorder";
 
 type Status = "idle" | "processing" | "saving";
 
-const emptyDraft = (): Draft => ({ medicines: [], tests: [], reviewAfterDays: "", warnings: [] });
+const emptyDraft = (): Draft => ({ medicines: [], tests: [], reviewAfterDays: "", warnings: [], clinicalNotes: "" });
 const cell =
   "rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm shadow-xs focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400";
 
@@ -168,6 +168,7 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
       patientId,
       transcript,
       reviewAfterDays: draft.reviewAfterDays,
+      clinicalNotes: isExample ? "" : (draft.clinicalNotes ?? ""),
       medicines: draft.medicines.map(({ heard, drugId, drugName, form, morning, noon, night, frequency, quantity, durationDays, durationText, food }) => ({
         heard,
         drugId,
@@ -205,6 +206,7 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
       tests: entry.tests.map((t) => ({ ...t, key: newKey() })),
       reviewAfterDays: "",
       warnings: [],
+      clinicalNotes: "",
     });
     setTranscript("");
     heardRef.current = "";
@@ -282,6 +284,11 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
           <div className="border-t border-slate-100 px-5 py-4">
             <label htmlFor="transcript" className="mb-1.5 flex items-center gap-1.5 text-xs font-medium tracking-wide text-slate-500 uppercase">
               <Icon name="keyboard" className="size-3.5" /> What was heard · or type here
+              {draft.readBy === "ai" && (
+                <span className="ml-auto flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-medium tracking-normal text-brand normal-case">
+                  <Icon name="spark" className="size-3" /> Read by AI
+                </span>
+              )}
             </label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <textarea
@@ -325,6 +332,25 @@ export function PrescriptionEditor({ patientId, history, mode = "patient", side 
             )}
           </div>
         </Card>
+
+        {/* Doctor's notes: the patient's current condition, written by the AI reader from the dictation */}
+        {!isExample && (
+          <Card>
+            <CardHeader icon="edit" title="Doctor's notes" hint="Complaints, findings, impression and advice" />
+            <div className="px-5 py-4">
+              <textarea
+                value={draft.clinicalNotes ?? ""}
+                onChange={(e) => setDraft((d) => ({ ...d, clinicalNotes: e.target.value }))}
+                rows={Math.min(8, Math.max(3, (draft.clinicalNotes ?? "").split("\n").length + 1))}
+                maxLength={2000}
+                placeholder={"e.g. C/o fever x 3 days\nImpression: viral fever\nAdvice: plenty of fluids"}
+                className={`${input} w-full resize-y`}
+                aria-label="Doctor's notes"
+              />
+              <p className="mt-1.5 text-xs text-slate-500">Filled from the dictation. Edit freely; printed on the prescription.</p>
+            </div>
+          </Card>
+        )}
 
         {/* Medicines */}
         <Card>

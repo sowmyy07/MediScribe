@@ -17,6 +17,7 @@
     "demo:clear": "tsx scripts/demo-data.ts clear"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.1",
     "pg": "^8.23.1",

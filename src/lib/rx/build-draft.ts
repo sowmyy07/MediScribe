@@ -2,6 +2,7 @@
 import "server-only";
 import { matchDrug, matchTest, splitTestPhrase } from "@/lib/rx-parser/matcher";
 import { parsePrescription } from "@/lib/rx-parser/parse";
+import { readWithAI } from "@/lib/ai/read-prescription";
 import type { DosePattern } from "@/lib/rx-parser/types";
 import { type Draft, type DraftAction, type DraftMedicine, type DraftTest, newKey } from "./draft";
 import { applyFixes, type WordFix } from "@/lib/stt/fixes";
@@ -11,10 +12,15 @@ import { usualFor } from "./habits";
 const str = (v: number | undefined) => (v === undefined || v === 0 ? "" : String(v));
 const doseStr = (d: DosePattern | undefined, slot: keyof DosePattern) => (d ? str(d[slot]) : "");
 
-/** fixes: the hospital's word fixes, when the caller already has them (the evaluation reads many texts). */
-export async function buildDraft(clinicId: string, text: string, fixes?: WordFix[]): Promise<Draft> {
+/**
+ * fixes: the hospital's word fixes, when the caller already has them (the evaluation reads many texts).
+ * ai: read with the AI reader (also writes the doctor's notes); the rule-based parser is used when it fails.
+ */
+export async function buildDraft(clinicId: string, text: string, fixes?: WordFix[], opts: { ai?: boolean } = {}): Promise<Draft> {
   // Words speech-to-text keeps mishearing are corrected first ("bede" -> "BD").
-  const parsed = parsePrescription(applyFixes(text, fixes ?? (await activeFixes(clinicId))));
+  const fixed = applyFixes(text, fixes ?? (await activeFixes(clinicId)));
+  const ai = opts.ai ? await readWithAI(clinicId, fixed) : null;
+  const parsed = ai?.parsed ?? parsePrescription(fixed);
 
   const medicines = await Promise.all(
     parsed.medicines.map(async (m): Promise<DraftMedicine> => {
@@ -102,5 +108,13 @@ export async function buildDraft(clinicId: string, text: string, fixes?: WordFix
     }),
   );
 
-  return { medicines, tests, reviewAfterDays: str(parsed.reviewAfterDays), warnings, actions };
+  return {
+    medicines,
+    tests,
+    reviewAfterDays: str(parsed.reviewAfterDays),
+    warnings,
+    actions,
+    clinicalNotes: ai?.notes ?? "",
+    readBy: ai ? "ai" : "rules",
+  };
 }

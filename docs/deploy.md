@@ -23,6 +23,8 @@ It looks like:
 3. It asks for two values:
    - `DATABASE_URL`: the Supabase string from step 1
    - `DEEPGRAM_API_KEY`: your Deepgram key
+   - `ANTHROPIC_API_KEY` (optional): your Claude API key for the AI reader. Leave it empty to use only the rule-based parser. `AI_MODEL` (optional) picks the model, default `claude-opus-5-5`.
+   - `OWNER_KEY` (optional): a long random key (16+ characters) that opens the super admin area at `/owner/enter`. Leave it empty and the area does not exist.
 4. Click **Apply**. The first build takes about 5 minutes. It creates the tables and the demo hospital and catalogue
    on its own (nothing is added twice on later deploys).
 
@@ -48,6 +50,6 @@ Run it again on the morning of the demo so "today's queue" is for that day. `npm
 - **Render sleeps** after about 15 minutes with no visitors. The next visit takes 30–60 seconds. Open the link a couple of minutes before a demo.
 - **Supabase pauses** a project after about a week without use. Open the Supabase dashboard and click **Restore**.
 - **Demo data only.** Free plans are not meant for real patient records.
-- Keys live only in the Render dashboard (Environment). Never put them in the repository. If a key leaks, create a new one in Deepgram and replace it there.
+- Keys live only in the Render dashboard (Environment). Never put them in the repository. If a key leaks, create a new one (in Deepgram or the Claude Console) and replace it there.
 - To redeploy: push to `main`, or **Manual Deploy** in Render.
 - Problems: Render → the service → **Logs**. A database error during the build usually means a wrong `DATABASE_URL` (password, or `?sslmode=no-verify` missing).

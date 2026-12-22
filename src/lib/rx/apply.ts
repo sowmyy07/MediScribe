@@ -100,6 +100,9 @@ export function applyDictation(base: Draft, dictated: Draft, previous?: Previous
       tests,
       reviewAfterDays: dictated.reviewAfterDays || base.reviewAfterDays,
       warnings: dictated.warnings,
+      // Speaking in pieces adds to the notes, like it adds rows.
+      clinicalNotes: [base.clinicalNotes, dictated.clinicalNotes].filter((n) => n?.trim()).join("\n"),
+      readBy: dictated.readBy,
     },
     notes,
   };
