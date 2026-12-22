@@ -24,14 +24,18 @@ It looks like:
    - `DATABASE_URL`: the Supabase string from step 1
    - `DEEPGRAM_API_KEY`: your Deepgram key
    - `ANTHROPIC_API_KEY` (optional): your Claude API key for the AI reader. Leave it empty to use only the rule-based parser. `AI_MODEL` (optional) picks the model, default `claude-opus-5-5`.
-   - `OWNER_KEY` (optional): a long random key (16+ characters) that opens the super admin area at `/owner/enter`. Leave it empty and the area does not exist.
+   - `OWNER_KEY`: a long random key (16+ characters) that opens the super admin area at `/owner/enter`. You need it to invite each hospital's first admin.
+   - `BETTER_AUTH_SECRET` is made by Render; `BETTER_AUTH_URL` is the site address in `render.yaml` (change it there if the address changes).
+   - `RESEND_API_KEY` and `MAIL_FROM` (optional): send invite and password-reset emails. Empty = admins copy the links and send them (WhatsApp works).
 4. Click **Apply**. The first build takes about 5 minutes. It creates the tables and the demo hospital and catalogue
    on its own (nothing is added twice on later deploys).
 
 ## 3. Use it
 
-1. Open the address Render shows (`https://….onrender.com`).
-2. **Settings**: enter the hospital, doctor and letterpad details.
+1. Open `/owner/enter` on the address Render shows (`https://….onrender.com`) and enter `OWNER_KEY`.
+2. Under **Hospital admins**, invite the hospital's admin (link their doctor record if they also prescribe). Send them the link.
+3. They open it, set a password and are signed in. They invite the rest of the staff from **Staff & access**.
+4. **Settings**: enter the hospital, doctor and letterpad details.
 3. The mic works there because the address is `https`.
 
 ## Demo patients (optional)

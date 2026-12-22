@@ -4,7 +4,7 @@ import { SettingsForm } from "@/components/settings/settings-form";
 import { LoadingPanel } from "@/components/ui/loading";
 import { PageTitle } from "@/components/ui/ui";
 import { patientPrefix } from "@/lib/clinic/branding";
-import { getCurrentContext } from "@/lib/current-clinic";
+import { requireAdmin } from "@/lib/current-clinic";
 
 export default function SettingsPage() {
   return (
@@ -18,7 +18,7 @@ export default function SettingsPage() {
 }
 
 async function Settings() {
-  const { clinic, doctor } = await getCurrentContext();
+  const { clinic, doctor } = await requireAdmin();
   return (
     <div className="space-y-6">
       <SettingsForm

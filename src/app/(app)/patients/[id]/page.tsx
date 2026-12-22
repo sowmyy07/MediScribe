@@ -1,6 +1,6 @@
 // Patient screen: who the patient is, their previous visits, and the new prescription.
 import Link from "@/components/ui/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PrescriptionEditor } from "@/components/rx/prescription-editor";
 import { Icon } from "@/components/ui/icons";
@@ -27,8 +27,10 @@ export default function PatientPage({ params }: PageProps<"/patients/[id]">) {
 
 async function PatientScreen({ params }: { params: PageProps<"/patients/[id]">["params"] }) {
   const { id } = await params;
-  const { clinic } = await getCurrentContext();
+  const { clinic, me } = await getCurrentContext();
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  // The prescription screen is for doctors; front desk works on the patient's vitals page.
+  if (!me.canPrescribe) redirect(`/vitals/${id}`);
   // Everything that needs only the patient's id is read at once.
   const [patient, history, today] = await Promise.all([getPatient(clinic.id, id), patientHistory(clinic.id, id), latestVisitToday(clinic.id, id, clinic.timezone)]);
   if (!patient) notFound();

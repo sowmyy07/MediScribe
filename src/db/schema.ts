@@ -296,6 +296,7 @@ export const auditLog = pgTable(
     id: id(),
     clinicId: uuid("clinic_id").notNull().references(() => clinics.id),
     actorDoctorId: uuid("actor_doctor_id").references(() => doctors.id),
+    actorUserId: text("actor_user_id").references(() => authUser.id), // who was signed in
     entity: text("entity").notNull(), // "prescription", "patient", ...
     entityId: uuid("entity_id").notNull(),
     action: text("action").notNull(), // create, update, confirm
@@ -391,4 +392,99 @@ export const invoices = pgTable(
     paidAt: timestamp("paid_at", { withTimezone: true }),
   },
   (t) => [uniqueIndex("invoices_clinic_month_uq").on(t.clinicId, t.month), uniqueIndex("invoices_number_uq").on(t.number)],
+);
+
+// ---------- logins ----------
+// The four tables Better Auth needs (src/lib/auth/auth.ts). Ids are Better Auth's own strings.
+const authTime = (name: string) => timestamp(name, { withTimezone: true }).notNull().defaultNow();
+
+export const authUser = pgTable("auth_user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  createdAt: authTime("created_at"),
+  updatedAt: authTime("updated_at"),
+});
+
+export const authSession = pgTable(
+  "auth_session",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => authUser.id, { onDelete: "cascade" }),
+    token: text("token").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    createdAt: authTime("created_at"),
+    updatedAt: authTime("updated_at"),
+  },
+  (t) => [index("auth_session_user_idx").on(t.userId)],
+);
+
+export const authAccount = pgTable(
+  "auth_account",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => authUser.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(), // "credential" = email + password
+    password: text("password"), // scrypt hash
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+    scope: text("scope"),
+    createdAt: authTime("created_at"),
+    updatedAt: authTime("updated_at"),
+  },
+  (t) => [index("auth_account_user_idx").on(t.userId)],
+);
+
+export const authVerification = pgTable(
+  "auth_verification",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(), // e.g. a password-reset token
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: authTime("created_at"),
+    updatedAt: authTime("updated_at"),
+  },
+  (t) => [index("auth_verification_identifier_idx").on(t.identifier)],
+);
+
+// Who works at a hospital and what they may do. One person works at one hospital.
+// admin: everything incl. staff and the bill; doctor: patients and prescriptions; front_desk: queue,
+// patients, vitals, printing. An admin linked to a doctor row also writes prescriptions.
+export const staffRoleEnum = pgEnum("staff_role", ["admin", "doctor", "front_desk"]);
+export const staffStatusEnum = pgEnum("staff_status", ["invited", "active", "removed"]);
+
+export const staff = pgTable(
+  "staff",
+  {
+    id: id(),
+    clinicId: uuid("clinic_id").notNull().references(() => clinics.id),
+    email: text("email").notNull(), // lower case
+    name: text("name"), // filled when the invite is accepted
+    role: staffRoleEnum("role").notNull(),
+    status: staffStatusEnum("status").notNull().default("invited"),
+    userId: text("user_id").references(() => authUser.id),
+    doctorId: uuid("doctor_id").references(() => doctors.id), // set for doctors (and doctor-admins)
+    linkNewDoctor: boolean("link_new_doctor").notNull().default(false), // make a doctor row on accept
+    inviteTokenHash: text("invite_token_hash"), // sha256 of the link token; cleared on accept
+    inviteExpiresAt: timestamp("invite_expires_at", { withTimezone: true }),
+    invitedBy: text("invited_by"), // name shown on the invite page
+    lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("staff_email_live_uq").on(t.email).where(sql`${t.status} <> 'removed'`),
+    uniqueIndex("staff_doctor_live_uq").on(t.doctorId).where(sql`${t.status} <> 'removed' and ${t.doctorId} is not null`),
+    uniqueIndex("staff_invite_token_uq").on(t.inviteTokenHash),
+    index("staff_clinic_idx").on(t.clinicId),
+    index("staff_user_idx").on(t.userId),
+  ],
 );

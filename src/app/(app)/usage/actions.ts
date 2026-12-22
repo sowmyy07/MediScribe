@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { clinics } from "@/db/schema";
-import { forgetCurrentContext, getCurrentContext } from "@/lib/current-clinic";
+import { forgetCurrentContext, requireAdmin } from "@/lib/current-clinic";
 
 const budgetSchema = z.object({
   budget: z
@@ -21,7 +21,7 @@ const budgetSchema = z.object({
 export async function saveBudget(form: FormData) {
   const parsed = budgetSchema.safeParse({ budget: form.get("budget") ?? "", alertPct: form.get("alertPct") ?? 80, action: form.get("action") ?? "keep" });
   if (!parsed.success) redirect("/usage/budget");
-  const { clinic } = await getCurrentContext();
+  const { clinic } = await requireAdmin();
   await db
     .update(clinics)
     .set({ budgetInr: parsed.data.budget || null, budgetAlertPct: parsed.data.alertPct, budgetAction: parsed.data.action })

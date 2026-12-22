@@ -9,7 +9,7 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import { aliases, auditLog, clinics, doctors, drugs, heardMisses, labTests, patients, prescriptionItems, prescriptions, prescriptionTests, speechFixes, visits, vitals } from "@/db/schema";
 import { contrastWithWhite, isHex, LOGO_DATA_URL, MAX_LOGO_BYTES } from "@/lib/clinic/branding";
-import { forgetCurrentContext, getCurrentContext } from "@/lib/current-clinic";
+import { forgetCurrentContext, getCurrentContext, requireAdmin, requirePrescriber } from "@/lib/current-clinic";
 import { nextPatientNo } from "@/lib/numbering";
 import { ensureVisit, moveVisitTo, openVisit, queueVisit, seenWithoutRx, type VisitStatus } from "@/lib/visits";
 import { toSearchKey } from "@/lib/rx-parser/normalize";
@@ -50,7 +50,7 @@ export async function createPatient(_prev: { error?: string } | undefined, form:
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
-  const { clinic, doctor } = await getCurrentContext();
+  const { clinic, doctor, me } = await getCurrentContext();
   const p = parsed.data;
   const row = await db.transaction(async (tx) => {
     const patientNo = await nextPatientNo(tx, clinic.id);
@@ -60,7 +60,7 @@ export async function createPatient(_prev: { error?: string } | undefined, form:
       .returning({ id: patients.id });
     await tx.insert(auditLog).values({
       clinicId: clinic.id,
-      actorDoctorId: doctor.id,
+      actorDoctorId: me.canPrescribe ? doctor.id : null, actorUserId: me.userId,
       entity: "patient",
       entityId: created.id,
       action: "create",
@@ -84,7 +84,7 @@ const newItemSchema = z.object({
 export async function addCatalogueItem(input: z.input<typeof newItemSchema>): Promise<Option | { error: string }> {
   const parsed = newItemSchema.safeParse(input);
   if (!parsed.success) return { error: "Name must be 2 to 80 characters" };
-  const { clinic } = await getCurrentContext();
+  const { clinic } = await requirePrescriber();
   const { kind, name, form } = parsed.data;
   const searchKey = toSearchKey(name);
 
@@ -123,7 +123,7 @@ export async function savePrescription(input: unknown): Promise<{ id: string } |
   const rx = parsed.data;
   if (rx.medicines.length === 0 && rx.tests.length === 0) return { error: "Add at least one medicine or test" };
 
-  const { clinic, doctor } = await getCurrentContext();
+  const { clinic, doctor, me } = await requirePrescriber();
   const isExample = rx.mode === "example";
   if (isExample && !rx.transcript.trim()) return { error: "Dictate or type the prescription first" };
 
@@ -246,7 +246,7 @@ export async function savePrescription(input: unknown): Promise<{ id: string } |
 
     await tx.insert(auditLog).values({
       clinicId: clinic.id,
-      actorDoctorId: doctor.id,
+      actorDoctorId: me.canPrescribe ? doctor.id : null, actorUserId: me.userId,
       entity: "prescription",
       entityId: row.id,
       action: isExample ? "example" : "confirm",
@@ -265,7 +265,8 @@ export async function updateLetterpadMargin(mm: number, edge: "top" | "bottom" =
   const value = Math.round(Number(mm));
   const max = edge === "top" ? 150 : 100;
   if (!Number.isFinite(value) || value < 0 || value > max) return;
-  const { clinic } = await getCurrentContext();
+  const { clinic, me } = await getCurrentContext();
+  if (!me.isAdmin && !me.canPrescribe) return; // front desk prints but doesn't move the letterpad
   await db
     .update(clinics)
     .set(edge === "top" ? { letterpadTopMarginMm: value } : { letterpadBottomMarginMm: value })
@@ -278,13 +279,13 @@ export async function updateLetterpadMargin(mm: number, edge: "top" | "bottom" =
 /** Deletes a wrong training example. Only examples, never a patient's prescription. */
 export async function deleteExample(id: string) {
   if (!z.uuid().safeParse(id).success) return;
-  const { clinic, doctor } = await getCurrentContext();
+  const { clinic, doctor, me } = await requirePrescriber();
   const gone = await db
     .delete(prescriptions)
     .where(and(eq(prescriptions.id, id), eq(prescriptions.clinicId, clinic.id), eq(prescriptions.status, "example")))
     .returning({ id: prescriptions.id });
   if (gone.length) {
-    await db.insert(auditLog).values({ clinicId: clinic.id, actorDoctorId: doctor.id, entity: "prescription", entityId: id, action: "delete_example" });
+    await db.insert(auditLog).values({ clinicId: clinic.id, actorDoctorId: me.canPrescribe ? doctor.id : null, actorUserId: me.userId, entity: "prescription", entityId: id, action: "delete_example" });
   }
   revalidatePath("/training");
 }
@@ -342,7 +343,7 @@ export type SettingsState = { error?: string; saved?: boolean } | undefined;
 export async function updateClinicSettings(_prev: SettingsState, form: FormData): Promise<SettingsState> {
   const parsed = settingsSchema.safeParse(Object.fromEntries([...form.keys()].map((k) => [k, form.get(k) ?? ""])));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const { clinic, doctor } = await getCurrentContext();
+  const { clinic, doctor, me } = await requireAdmin();
   const { logo, doctorName, qualification, registrationNo, ...fields } = parsed.data;
 
   await db.transaction(async (tx) => {
@@ -353,7 +354,7 @@ export async function updateClinicSettings(_prev: SettingsState, form: FormData)
     await tx.update(doctors).set({ name: doctorName, qualification, registrationNo }).where(eq(doctors.id, doctor.id));
     await tx.insert(auditLog).values({
       clinicId: clinic.id,
-      actorDoctorId: doctor.id,
+      actorDoctorId: me.canPrescribe ? doctor.id : null, actorUserId: me.userId,
       entity: "clinic",
       entityId: clinic.id,
       action: "update",
@@ -400,7 +401,7 @@ export async function saveVitals(_prev: VitalsState, form: FormData): Promise<Vi
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { patientId, recordedBy, notes, ...values } = parsed.data;
 
-  const { clinic, doctor } = await getCurrentContext();
+  const { clinic, doctor, me } = await getCurrentContext();
   const row = {
     recordedBy,
     notes,
@@ -427,7 +428,7 @@ export async function saveVitals(_prev: VitalsState, form: FormData): Promise<Vi
   after(() =>
     db.insert(auditLog).values({
       clinicId: clinic.id,
-      actorDoctorId: doctor.id,
+      actorDoctorId: me.canPrescribe ? doctor.id : null, actorUserId: me.userId,
       entity: "vitals",
       entityId: saved.id,
       action: saved.created ? "create" : "update",
@@ -446,12 +447,12 @@ export async function saveVitals(_prev: VitalsState, form: FormData): Promise<Vi
 export async function addToQueue(form: FormData) {
   const patientId = z.uuid().safeParse(form.get("patientId"));
   if (!patientId.success) return;
-  const { clinic, doctor } = await getCurrentContext();
+  const { clinic, doctor, me } = await getCurrentContext();
   const visit = await queueVisit(clinic.id, patientId.data, clinic.timezone);
   if (!visit) return;
   if (visit.created) {
     after(() =>
-      db.insert(auditLog).values({ clinicId: clinic.id, actorDoctorId: doctor.id, entity: "visit", entityId: visit.id, action: "create", changes: { tokenNo: visit.tokenNo } }),
+      db.insert(auditLog).values({ clinicId: clinic.id, actorDoctorId: me.canPrescribe ? doctor.id : null, actorUserId: me.userId, entity: "visit", entityId: visit.id, action: "create", changes: { tokenNo: visit.tokenNo } }),
     );
   }
   revalidatePath("/vitals");
@@ -495,7 +496,7 @@ const idSchema = z.uuid();
 /** Teach a name it could not match: "when you hear this, it is that medicine (or test)". */
 export async function teachMiss(missId: string, optionId: string): Promise<{ error?: string }> {
   if (!idSchema.safeParse(missId).success || !idSchema.safeParse(optionId).success) return { error: "Invalid request" };
-  const { clinic } = await getCurrentContext();
+  const { clinic } = await requirePrescriber();
   const [miss] = await db.select().from(heardMisses).where(and(eq(heardMisses.id, missId), eq(heardMisses.clinicId, clinic.id)));
   if (!miss) return { error: "Already taught" };
   const target = miss.kind === "drug" ? { drugId: optionId, testId: null } : { drugId: null, testId: optionId };
@@ -512,7 +513,7 @@ export async function teachMiss(missId: string, optionId: string): Promise<{ err
 
 export async function ignoreMiss(missId: string) {
   if (!idSchema.safeParse(missId).success) return;
-  const { clinic } = await getCurrentContext();
+  const { clinic } = await requirePrescriber();
   await db.update(heardMisses).set({ ignored: true }).where(and(eq(heardMisses.id, missId), eq(heardMisses.clinicId, clinic.id)));
   revalidatePath("/training");
 }
@@ -520,7 +521,7 @@ export async function ignoreMiss(missId: string) {
 /** Keep (start using), ignore or remove a word fix. */
 export async function setFix(fixId: string, to: "active" | "ignored" | "remove") {
   if (!idSchema.safeParse(fixId).success) return;
-  const { clinic } = await getCurrentContext();
+  const { clinic } = await requirePrescriber();
   const where = and(eq(speechFixes.id, fixId), eq(speechFixes.clinicId, clinic.id));
   if (to === "remove") await db.delete(speechFixes).where(where);
   else await db.update(speechFixes).set({ status: to, updatedAt: new Date() }).where(where);
@@ -541,7 +542,7 @@ export async function addFix(_prev: FixState, form: FormData): Promise<FixState>
   const heard = fixKey(parsed.data.heard);
   const means = parsed.data.means;
   if (applyFixes(means, [{ heard, means }]) !== means) return { error: `"${means}" already contains "${heard}"` };
-  const { clinic } = await getCurrentContext();
+  const { clinic } = await requirePrescriber();
   await db
     .insert(speechFixes)
     .values({ clinicId: clinic.id, heard, means, status: "active" })
@@ -553,7 +554,7 @@ export async function addFix(_prev: FixState, form: FormData): Promise<FixState>
 /** Forget a learned name (a wrong correction): the word is matched as usual again. */
 export async function forgetName(aliasId: string) {
   if (!idSchema.safeParse(aliasId).success) return;
-  const { clinic } = await getCurrentContext();
+  const { clinic } = await requirePrescriber();
   await db.delete(aliases).where(and(eq(aliases.id, aliasId), eq(aliases.clinicId, clinic.id)));
   revalidatePath("/training");
 }

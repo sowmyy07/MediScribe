@@ -1,5 +1,5 @@
 // POST raw audio (the recording from the mic button) -> transcript + parsed draft, in one round trip.
-import { getCurrentContext } from "@/lib/current-clinic";
+import { apiContext } from "@/lib/current-clinic";
 import { buildDraft } from "@/lib/rx/build-draft";
 import { vocabulary } from "@/lib/rx/catalogue";
 import { after } from "next/server";
@@ -11,7 +11,9 @@ import { recordUsage, usageGate } from "@/lib/billing/usage";
 const MAX_BYTES = 10 * 1024 * 1024; // ~10 minutes of compressed speech; far more than one prescription
 
 export async function POST(request: Request) {
-  const { clinic } = await getCurrentContext();
+  const ctx = await apiContext("prescribe");
+  if (ctx instanceof Response) return ctx;
+  const { clinic } = ctx;
   const audio = await request.arrayBuffer();
   if (audio.byteLength === 0) return Response.json({ error: "No audio received" }, { status: 400 });
   if (audio.byteLength > MAX_BYTES) return Response.json({ error: "Recording is too long" }, { status: 413 });

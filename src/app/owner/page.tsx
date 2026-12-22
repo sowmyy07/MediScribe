@@ -2,7 +2,10 @@
 import Link from "@/components/ui/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { issueInvoices, saveClinicPlan, setInvoicePaid } from "@/app/owner/actions";
+import { inviteHospitalAdmin, issueInvoices, saveClinicPlan, setInvoicePaid } from "@/app/owner/actions";
+import { AdminInviteForm } from "@/components/staff/staff-forms";
+import { freeDoctors, staffList } from "@/lib/auth/staff";
+import { allClinics } from "@/lib/billing/usage";
 import { OwnerTabs } from "@/components/billing/owner-tabs";
 import { Icon } from "@/components/ui/icons";
 import { PageLoading } from "@/components/ui/loading";
@@ -149,6 +152,8 @@ async function Owner({ searchParams }: { searchParams: PageProps<"/owner">["sear
         )}
       </Card>
 
+      <HospitalLogins />
+
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader icon="settings" title="Platform costs" hint="Only you see these" action={<Link href="/owner/settings" className="text-sm font-medium text-brand hover:underline">Edit</Link>} />
@@ -200,6 +205,41 @@ function Tile({ label, value, note }: { label: string; value: string; note: stri
       <p className="text-sm text-slate-500">{label}</p>
       <p className="mt-1 text-2xl font-bold text-slate-900">{value}</p>
       <p className="mt-1 text-xs text-slate-500">{note}</p>
+    </Card>
+  );
+}
+
+/** Each hospital's admins, and a form to invite one (hospitals manage everyone else themselves). */
+async function HospitalLogins() {
+  const hospitals = await allClinics();
+  const rows = await Promise.all(hospitals.map(async (h) => ({ ...h, people: await staffList(h.id), free: await freeDoctors(h.id) })));
+  return (
+    <Card className="mt-6">
+      <CardHeader icon="key" title="Hospital admins" hint="You invite each hospital's admin; they invite their own staff" />
+      <ul className="divide-y divide-slate-100">
+        {rows.map((h) => {
+          const admins = h.people.filter((p) => p.role === "admin" && p.status !== "removed");
+          return (
+            <li key={h.id} className="grid gap-3 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+              <div>
+                <p className="font-semibold text-slate-900">{h.name}</p>
+                {admins.length ? (
+                  <ul className="mt-1 space-y-0.5 text-sm text-slate-600">
+                    {admins.map((a) => (
+                      <li key={a.id}>
+                        {a.email} · {a.status === "active" ? "active" : "invited"}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1 text-sm text-orange-800">No admin yet: nobody can sign in to this hospital.</p>
+                )}
+              </div>
+              <AdminInviteForm action={inviteHospitalAdmin.bind(null, h.id)} freeDoctors={h.free} />
+            </li>
+          );
+        })}
+      </ul>
     </Card>
   );
 }

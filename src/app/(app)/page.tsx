@@ -44,7 +44,9 @@ export default function Home({ searchParams }: PageProps<"/">) {
         <Card className="h-fit">
           <CardHeader icon="plus" title="New patient" />
           <div className="p-5">
-            <NewPatientForm />
+            <Suspense fallback={<NewPatientForm />}>
+              <NewPatientForRole />
+            </Suspense>
           </div>
         </Card>
       </div>
@@ -58,7 +60,7 @@ function greetingFor(timeZone: string) {
 }
 
 async function Greeting() {
-  const { clinic, doctor } = await getCurrentContext();
+  const { clinic, me } = await getCurrentContext();
   const s = await todayCounts(clinic.id, clinic.timezone);
   const date = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: clinic.timezone });
   // "Patients today" grows live as the front desk (and later WhatsApp bookings) add people.
@@ -73,7 +75,7 @@ async function Greeting() {
       <div>
         <p className="text-sm text-slate-500">{date}</p>
         <h1 className="mt-0.5 text-2xl font-semibold tracking-tight text-slate-900">
-          {greetingFor(clinic.timezone)}, {doctor.name}
+          {greetingFor(clinic.timezone)}, {me.name}
         </h1>
       </div>
       <dl className="grid w-full grid-cols-2 gap-3 sm:w-auto sm:grid-cols-4">
@@ -89,4 +91,10 @@ async function Greeting() {
       </dl>
     </div>
   );
+}
+
+/** Doctors go on to the prescription; front desk goes on to vitals. */
+async function NewPatientForRole() {
+  const { me } = await getCurrentContext();
+  return <NewPatientForm next={me.canPrescribe ? undefined : "vitals"} />;
 }

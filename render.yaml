@@ -24,7 +24,15 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY # AI reader; leave empty to use only the rule-based parser
         sync: false
-      - key: OWNER_KEY # super admin area at /owner/enter; leave empty to turn it off
+      - key: OWNER_KEY # super admin area at /owner/enter; you invite each hospital's first admin there
+        sync: false
+      - key: BETTER_AUTH_SECRET # signs login sessions; Render makes a random one
+        generateValue: true
+      - key: BETTER_AUTH_URL # the address people open (used in invite and reset links)
+        value: https://mediscribe-1ogn.onrender.com
+      - key: RESEND_API_KEY # optional: invite and reset emails; empty = admins copy the links
+        sync: false
+      - key: MAIL_FROM # optional: e.g. "Dhanvaani <no-reply@yourdomain.in>" (a domain verified in Resend)
         sync: false
       - key: DB_POOL_MAX # free database plans allow few connections
         value: "5"

@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { Icon } from "@/components/ui/icons";
 import { PageLoading } from "@/components/ui/loading";
 import { btnPrimary, btnSecondary, Card, CardHeader, PageTitle } from "@/components/ui/ui";
-import { getCurrentContext } from "@/lib/current-clinic";
+import { requireAdmin } from "@/lib/current-clinic";
 import { chargeRate, count, daysInMonth, inr, isMonth, monthLabel, monthOf, shiftMonth } from "@/lib/billing/money";
 import { clinicBill, dailyMinutes, getSettings, invoiceFor, ratesOf } from "@/lib/billing/usage";
 
@@ -35,7 +35,7 @@ async function Usage({ searchParams }: { searchParams: PageProps<"/usage">["sear
   const current = monthOf();
   const month = isMonth(asked) && asked <= current ? asked : current;
   const open = month === current;
-  const { clinic } = await getCurrentContext();
+  const { clinic } = await requireAdmin();
   const [bill, days, settings, invoice] = await Promise.all([clinicBill(clinic, month), dailyMinutes(clinic.id, month, daysInMonth(month)), getSettings(), invoiceFor(clinic.id, month)]);
   const rates = ratesOf(settings);
   const u = bill.usage;

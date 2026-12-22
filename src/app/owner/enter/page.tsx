@@ -1,4 +1,4 @@
-// Entry to the super admin area with the OWNER_KEY from .env (until logins arrive).
+// Entry to the super admin area with the OWNER_KEY from .env (kept apart from hospital logins).
 import { notFound, redirect } from "next/navigation";
 import { OwnerEnterForm } from "@/components/billing/owner-enter-form";
 import { Card, PageTitle } from "@/components/ui/ui";

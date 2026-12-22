@@ -1,12 +1,14 @@
 // GET: a Server-Sent Events stream of "something changed" signals for the current hospital.
 // Screens listen and re-fetch their data, so every open screen updates the moment anything changes.
-import { getCurrentContext } from "@/lib/current-clinic";
+import { apiContext } from "@/lib/current-clinic";
 import { liveBus } from "@/lib/live/bus";
 
 const PING_MS = 25_000; // keeps proxies from closing an idle connection
 
 export async function GET(request: Request) {
-  const { clinic } = await getCurrentContext();
+  const ctx = await apiContext();
+  if (ctx instanceof Response) return ctx;
+  const { clinic } = ctx;
   const encoder = new TextEncoder();
   let stop = () => {};
 

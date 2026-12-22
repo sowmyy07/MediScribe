@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { PrintButton } from "@/components/billing/print-button";
 import { PageLoading } from "@/components/ui/loading";
-import { getCurrentContext } from "@/lib/current-clinic";
+import { requireAdmin } from "@/lib/current-clinic";
 import { inr, isMonth, monthLabel, monthOf, shiftMonth } from "@/lib/billing/money";
 import { clinicBill, getSettings, invoiceFor } from "@/lib/billing/usage";
 
@@ -20,7 +20,7 @@ async function Invoice({ searchParams }: { searchParams: PageProps<"/usage/invoi
   await connection(); // "this month" depends on the request time
   const { month: asked } = await searchParams;
   const month = isMonth(asked) && asked <= monthOf() ? asked : monthOf();
-  const { clinic } = await getCurrentContext();
+  const { clinic } = await requireAdmin();
   const [issued, seller] = await Promise.all([invoiceFor(clinic.id, month), getSettings()]);
   const live = issued ? null : await clinicBill(clinic, month);
   const lines = issued

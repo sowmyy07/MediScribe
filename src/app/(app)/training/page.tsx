@@ -8,7 +8,7 @@ import { Learned } from "@/components/training/learned";
 import { Icon } from "@/components/ui/icons";
 import { LoadingPanel } from "@/components/ui/loading";
 import { Card, CardHeader, PageTitle } from "@/components/ui/ui";
-import { getCurrentContext } from "@/lib/current-clinic";
+import { requirePrescriber } from "@/lib/current-clinic";
 import type { Field } from "@/lib/rx/compare";
 import { evaluateExamples } from "@/lib/rx/evaluate";
 
@@ -48,7 +48,7 @@ const FIELD_LABELS: Record<Field, string> = {
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 
 async function Score() {
-  const { clinic } = await getCurrentContext();
+  const { clinic } = await requirePrescriber();
   const { results, passed, score } = await evaluateExamples(clinic.id);
   const failing = results.filter((r) => !r.pass);
   const passing = results.filter((r) => r.pass);

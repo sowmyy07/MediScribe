@@ -47,31 +47,34 @@ removed, so real patients are safe. Running `npm run demo` again replaces the de
 | `src/lib/rx-parser/matcher.ts` | Finds the catalogue drug/test: saved correction -> exact -> fuzzy/sound-alike |
 | `scripts/try-dictation.ts` | Prints what the confirm screen would show for a dictation |
 | `drizzle/` | SQL migrations |
-| `src/app/page.tsx` | Home: search patient by phone/name, quick add |
-| `src/app/patients/[id]/page.tsx` | Patient screen: mic, confirm screen, previous visits + Repeat |
-| `src/app/prescriptions/[id]/print/page.tsx` | Print on the letterpad (adjustable header space) |
+| `src/app/(app)/*` | Every signed-in page (sidebar layout); `src/app/(auth)/*` sign-in, forgot / reset password, accept invite |
+| `src/app/(app)/page.tsx` | Home: search patient by phone/name, quick add |
+| `src/app/(app)/patients/[id]/page.tsx` | Patient screen: mic, confirm screen, previous visits + Repeat |
+| `src/app/(app)/prescriptions/[id]/print/page.tsx` | Print on the letterpad (adjustable header space) |
 | `src/app/actions.ts` | All writes: patient, save prescription (+ learn corrections, audit), add catalogue item |
 | `src/app/api/transcribe` | Audio -> Deepgram -> parsed draft (key stays on the server) |
 | `src/app/api/parse`, `src/app/api/catalogue` | Typed text -> draft; search box for the picker |
 | `src/lib/stt/deepgram.ts` | The only file that knows the speech-to-text provider |
 | `src/lib/ai/read-prescription.ts` | The AI reader (Claude): dictation -> medicines, tests, review, doctor's notes; the only file that calls Claude |
 | `src/lib/ai/prescription-schema.ts` | The AI reader's answer format and how it becomes the parser's result |
-| `src/app/settings/page.tsx`, `src/components/settings/*` | Hospital settings: name, logo, colour, doctor, letterpad or plain paper, footer, time zone |
-| `src/lib/current-clinic.ts` | The one place that decides which hospital a request belongs to (`CLINIC_ID`) |
+| `src/app/(app)/settings/page.tsx`, `src/components/settings/*` | Hospital settings: name, logo, colour, doctor, letterpad or plain paper, footer, time zone |
+| `src/lib/current-clinic.ts` | The one place that decides who is signed in, their hospital and role (`getCurrentContext`, `requireAdmin`, `requirePrescriber`, `apiContext`) |
+| `src/lib/auth/auth.ts`, `staff.ts`, `email.ts` | Logins (Better Auth), invites and the staff list, optional email through Resend |
+| `src/app/(app)/staff/*`, `src/components/staff/*` | Staff & access: invite, change role, remove / restore, reset links |
 | `render.yaml`, `docs/deploy.md` | Free demo hosting (Render app + Supabase database) |
 | `scripts/demo-data.ts` | Loads or clears the made-up demo patients |
 | `scripts/create-clinic.ts` | Sets up a new hospital and its first doctor |
 | `src/components/shell/*`, `src/components/ui/*` | App frame (sidebar with the hospital's brand) and shared UI pieces |
-| `src/app/vitals/*`, `src/components/vitals/*`, `src/lib/vitals/*` | Nurse's vitals entry, the doctor's waiting list, normal-range flags |
-| `src/app/training/page.tsx` | Training: save corrected example dictations; score how well the reader reads them |
+| `src/app/(app)/vitals/*`, `src/components/vitals/*`, `src/lib/vitals/*` | Nurse's vitals entry, the doctor's waiting list, normal-range flags |
+| `src/app/(app)/training/page.tsx` | Training: save corrected example dictations; score how well the reader reads them |
 | `src/lib/rx/habits.ts`, `evaluate.ts`, `compare.ts` | Usual dose per drug; re-read and score all examples |
 | `src/lib/rx/apply.ts` | Applies a dictation to the on-screen list: continue same, update, remove |
 | `src/components/rx/*` | Recorder, picker, confirm screen, print controls |
 | `src/lib/billing/money.ts` | Billing arithmetic: rates -> cost and charge, billing months (Indian time), estimates |
 | `src/lib/billing/usage.ts` | Records each paid call (voice seconds, AI tokens); monthly totals, bill, budget gate |
 | `src/lib/billing/owner.ts` | Super admin area: `OWNER_KEY` entry, every hospital's cost and profit, reconciliation |
-| `src/app/usage/*` | Hospital admin: Usage & bill, invoice, Budget & alerts |
-| `src/app/owner/*` | Super admin: all hospitals, platform costs, rates, provider check, issue invoices |
+| `src/app/(app)/usage/*` | Hospital admin: Usage & bill, invoice, Budget & alerts |
+| `src/app/owner/*` | Super admin: all hospitals, hospital admins (invite), platform costs, rates, provider check, issue invoices |
 
 ## Safety rules
 
@@ -129,8 +132,28 @@ learned corrections and training examples carry its `clinic_id`, so nothing leak
 
 - The brand colour drives the whole UI through CSS variables (`--brand`, Tailwind `bg-brand` etc.) and the printed header.
 - Printing: on the hospital's own pre-printed letterpad (blank space kept at the top and bottom for its header and footer, set in Settings or on the print page) or on plain paper with our header.
-- Which hospital: `getCurrentContext()` only. Today each installation serves one hospital, picked by `CLINIC_ID` in `.env` (empty = the first one in the database); there is no hospital switching in the UI. With logins it becomes the signed-in user's hospital (then add Row-Level Security in Postgres as a second guard).
-- New hospital: `npm run clinic:create -- "Hospital name" "Doctor name"`, put the printed `CLINIC_ID` in that installation's `.env`, then fill in Settings.
+- Which hospital: `getCurrentContext()` only. It is the signed-in person's hospital (one person works at one hospital). Row-Level Security in Postgres is a possible second guard later.
+- New hospital: `npm run clinic:create -- "Hospital name" "Doctor name"`, then invite its admin from the super admin area (**Hospital admins**), who fills in Settings.
+
+## Logins and roles
+
+Email + password through Better Auth (`src/lib/auth/auth.ts`); sessions live in Postgres (`auth_*` tables) and last
+30 days with "Keep me signed in". Nobody signs up on their own: the super admin invites each hospital's first admin,
+and admins invite everyone else from **Staff & access**. An invite link (7 days) lets the person set a name and
+password; a `staff` row ties their login to the hospital, a role and (for doctors) a `doctors` row.
+
+| Role | Can | Cannot |
+|---|---|---|
+| Admin | Everything, plus Staff & access, Settings, Usage & bill | - |
+| Doctor (or an admin linked to a doctor row) | Patients, dictation, prescriptions, Training | Staff, Settings, the bill |
+| Front desk | Queue, new patients, vitals, printing | The prescription screen (goes to vitals), dictation APIs |
+
+- Pages check with `requireAdmin()` / `requirePrescriber()`; API routes answer 401 / 403 through `apiContext()`.
+- Removing someone signs them out everywhere at once; the last admin can't be removed or demoted.
+- Forgot password: a 30-minute link by email, or an admin copies a reset link from Staff & access when email is off.
+- Wrong passwords: 8 tries per email in 15 minutes, then wait. Errors never say whether an email has an account.
+- `audit_log.actor_user_id` records who was signed in.
+- Phone OTP sign-in is planned after launch (needs an SMS provider and DLT template registration).
 
 ## Today's queue (visits) and vitals
 
@@ -164,7 +187,7 @@ rate change never rewrites an old bill.
   profit, platform costs (hosting, database...), provider prices, dollar rate and markup, the monthly
   check against the Deepgram and Anthropic consoles, issuing invoices and marking them paid.
 - The token plan (`clinics.plan = token`) has no voice or AI reader.
-- Until logins arrive, `/usage` is open to anyone using the app, like every other page.
+- `/usage` and its pages are for the hospital's admins only.
 
 ## Live updates
 

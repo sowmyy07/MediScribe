@@ -4,19 +4,23 @@ import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "@/components/ui/icons";
 
-const LINKS: { href: string; label: string; icon: IconName }[] = [
-  { href: "/", label: "Patients", icon: "users" },
-  { href: "/vitals", label: "Front desk", icon: "activity" },
-  { href: "/training", label: "Training", icon: "spark" },
-  { href: "/settings", label: "Settings", icon: "settings" },
-  { href: "/usage", label: "Usage & bill", icon: "receipt" },
+type Need = "all" | "doctor" | "admin";
+const LINKS: { href: string; label: string; icon: IconName; need: Need }[] = [
+  { href: "/", label: "Patients", icon: "users", need: "all" },
+  { href: "/vitals", label: "Front desk", icon: "activity", need: "all" },
+  { href: "/training", label: "Training", icon: "spark", need: "doctor" },
+  { href: "/settings", label: "Settings", icon: "settings", need: "admin" },
+  { href: "/usage", label: "Usage & bill", icon: "receipt", need: "admin" },
+  { href: "/staff", label: "Staff & access", icon: "key", need: "admin" },
 ];
 
-export function NavLinks() {
+/** Only the pages the signed-in person's role can open. */
+export function NavLinks({ isAdmin, canPrescribe }: { isAdmin: boolean; canPrescribe: boolean }) {
   const path = usePathname();
+  const links = LINKS.filter((l) => l.need === "all" || (l.need === "admin" ? isAdmin : canPrescribe));
   return (
     <nav className="flex gap-1 md:flex-col">
-      {LINKS.map((l) => {
+      {links.map((l) => {
         const active = l.href === "/" ? path === "/" || path.startsWith("/patients") || path.startsWith("/prescriptions") : path.startsWith(l.href);
         return (
           <Link

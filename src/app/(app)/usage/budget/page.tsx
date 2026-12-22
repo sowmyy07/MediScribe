@@ -2,11 +2,11 @@
 import Link from "@/components/ui/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { saveBudget } from "@/app/usage/actions";
+import { saveBudget } from "@/app/(app)/usage/actions";
 import { PageLoading } from "@/components/ui/loading";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { btnPrimary, btnSecondary, Card, CardHeader, input, PageTitle } from "@/components/ui/ui";
-import { getCurrentContext } from "@/lib/current-clinic";
+import { requireAdmin } from "@/lib/current-clinic";
 import { inr, monthOf } from "@/lib/billing/money";
 import { clinicBill } from "@/lib/billing/usage";
 
@@ -29,7 +29,7 @@ export default function BudgetPage() {
 
 async function Budget() {
   await connection(); // "this month" depends on the request time
-  const { clinic } = await getCurrentContext();
+  const { clinic } = await requireAdmin();
   const bill = await clinicBill(clinic, monthOf());
   return (
     <form action={saveBudget} className="space-y-5">

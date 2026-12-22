@@ -10,6 +10,7 @@ import { billingSettings, clinics, invoices, platformCosts, providerChecks } fro
 import { forgetCurrentContext } from "@/lib/current-clinic";
 import { isMonth, monthOf } from "@/lib/billing/money";
 import { clinicRows, OWNER_COOKIE, requireOwner, tokenForKey } from "@/lib/billing/owner";
+import { createInvite, type InviteResult } from "@/lib/auth/staff";
 
 export async function enterOwner(_prev: { error?: string } | undefined, form: FormData) {
   const value = tokenForKey(String(form.get("key") ?? ""));
@@ -150,4 +151,21 @@ export async function setInvoicePaid(form: FormData) {
     .where(eq(invoices.id, d.id));
   revalidatePath("/owner", "layout");
   revalidatePath("/usage", "layout");
+}
+
+/** A hospital's first (or another) admin: the super admin invites them; they invite everyone else. */
+export async function inviteHospitalAdmin(clinicId: string, _prev: (InviteResult & { email?: string }) | undefined, form: FormData) {
+  await requireOwner();
+  const parsed = z
+    .object({
+      email: z.string().trim().toLowerCase().email("Enter a valid email").max(200),
+      doctorLink: z.union([z.literal(""), z.literal("new"), z.string().uuid()]).default(""),
+    })
+    .safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const [clinic] = await db.select({ id: clinics.id }).from(clinics).where(eq(clinics.id, clinicId));
+  if (!clinic) return { error: "Hospital not found." };
+  const res = await createInvite({ clinicId, email: parsed.data.email, role: "admin", doctorLink: parsed.data.doctorLink, invitedBy: "Dhanvaani" });
+  revalidatePath("/owner");
+  return { ...res, email: parsed.data.email };
 }

@@ -1,5 +1,5 @@
 // The super admin area (/owner): who may enter, and the cross-hospital numbers only the owner sees.
-// Until logins arrive, entry is by the OWNER_KEY in .env; without it set, the area does not exist (404).
+// Entry is by the OWNER_KEY in .env, apart from hospital logins; without it set, the area does not exist (404).
 import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
@@ -111,3 +111,4 @@ export async function reconciliation(month: string) {
 }
 
 export const lastMonth = () => shiftMonth(monthOf(), -1);
+
